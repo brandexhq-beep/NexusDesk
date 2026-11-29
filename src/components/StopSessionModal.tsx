@@ -5,10 +5,10 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { db, whatsapp } from '../services/db';
-import type { Station, Session, Customer, PricingRule, AppSettings, PaymentMode, GroupPayerShare } from '../types';
+import type { Station, Session, Customer, PricingRule, AppSettings, PaymentMode, GroupPayerShare, SessionOrder } from '../types';
 import { calculateDynamicCost } from '../lib/pricing';
 import { generateInvoiceText, generateGroupSplitInvoiceText } from '../lib/invoice';
-import { Banknote, QrCode, Wallet, Split, Sparkles, Pencil, Users } from 'lucide-react';
+import { Banknote, QrCode, Wallet, Split, Sparkles, Pencil, Users, Trash2, Utensils } from 'lucide-react';
 import { EditSessionCustomerModal } from './EditSessionCustomerModal';
 import { toast } from 'sonner';
 
@@ -47,6 +47,52 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
   const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
   const [groupSplitCount, setGroupSplitCount] = useState<number>(2);
   const [groupShares, setGroupShares] = useState<GroupPayerShare[]>([]);
+  const [currentOrders, setCurrentOrders] = useState<SessionOrder[]>(session?.orders || []);
+
+  const handleRemoveFoodItem = async (itemId: string) => {
+    if (!session) return;
+    const itemToRemove = currentOrders.find(o => o.item_id === itemId);
+    if (!itemToRemove) return;
+
+    try {
+      // 1. Restore stock in menu if tracked
+      const allMenuItems = await db.menu.getAll();
+      const menuItem = allMenuItems.find(m => m.id === itemId);
+      if (menuItem && menuItem.stock_quantity !== undefined) {
+        await db.menu.update(itemId, { stock_quantity: menuItem.stock_quantity + itemToRemove.quantity });
+      }
+
+      // 2. Update session orders in DB and memory
+      const updatedOrders = currentOrders.filter(o => o.item_id !== itemId);
+      await db.sessions.update(session.id, { orders: updatedOrders });
+      session.orders = updatedOrders;
+      setCurrentOrders(updatedOrders);
+
+      // 3. Recalculate bill
+      const newFoodCost = updatedOrders.reduce((sum, o) => sum + (o.price_at_order * o.quantity), 0);
+      setBill(prev => {
+        const newSubtotal = prev.gameTime + newFoodCost;
+        const newTotal = Math.max(0, newSubtotal - prev.discount);
+        return {
+          ...prev,
+          food: newFoodCost,
+          subtotal: newSubtotal,
+          total: newTotal
+        };
+      });
+
+      // 4. Update group split shares if active
+      if (paymentMode === 'group_split') {
+        const newTotal = Math.max(0, bill.gameTime + newFoodCost - bill.discount);
+        setGroupShares(prev => distributeEvenShares(prev.length, newTotal, prev, customer));
+      }
+
+      toast.success(`Removed ${itemToRemove.name} and restored stock`);
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to remove food item');
+    }
+  };
 
   const distributeEvenShares = (
     count: number,
@@ -139,6 +185,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
       }
 
       setMinutesUsed(usedMins);
+      setCurrentOrders(session.orders || []);
       const foodCost = (session.orders || []).reduce((sum, o) => sum + (o.price_at_order * o.quantity), 0);
       const totalMins = Math.ceil(effectivePlayedMs / 60000);
 
@@ -359,6 +406,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         total_amount: bill.total,
         base_amount: bill.gameTime,
         food_amount: bill.food,
+        orders: currentOrders,
         payment_mode: paymentMode,
         cash_amount: finalCash,
         upi_amount: finalUpi,
@@ -483,6 +531,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
               total_amount: bill.total,
               base_amount: bill.gameTime,
               food_amount: bill.food,
+              orders: currentOrders,
               payment_mode: paymentMode,
               cash_amount: finalCash,
               upi_amount: finalUpi,
@@ -525,6 +574,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         total_amount: bill.total,
         base_amount: bill.gameTime,
         food_amount: bill.food,
+        orders: currentOrders,
         payment_mode: paymentMode,
         cash_amount: finalCash,
         upi_amount: finalUpi,
@@ -629,10 +679,38 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                 )}
               </div>
 
-              <div>
-                <span className="text-xs text-muted-foreground">Food & Drinks:</span>
-                <div className="font-semibold text-foreground text-sm mt-0.5">{currencyStr} {bill.food.toFixed(2)}</div>
-              </div>
+              {currentOrders.length > 0 ? (
+                <div className="col-span-2 bg-muted/20 border border-border/40 rounded-lg p-2.5 space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                      <Utensils className="w-3.5 h-3.5 text-amber-400" /> Food &amp; Drinks ({currentOrders.reduce((sum, o) => sum + o.quantity, 0)})
+                    </span>
+                    <span className="font-bold text-foreground text-sm">{currencyStr} {bill.food.toFixed(2)}</span>
+                  </div>
+                  <div className="space-y-1 pt-1 border-t border-border/30">
+                    {currentOrders.map((o) => (
+                      <div key={o.item_id} className="flex justify-between items-center text-xs bg-background/60 px-2 py-1 rounded border border-border/20">
+                        <span className="text-foreground font-medium truncate max-w-[200px]">
+                          {o.quantity}x {o.name} <span className="text-muted-foreground text-[10px]">({currencyStr}{(o.price_at_order * o.quantity).toFixed(2)})</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFoodItem(o.item_id)}
+                          className="text-muted-foreground hover:text-red-400 p-1 hover:bg-red-500/10 rounded transition-colors shrink-0 ml-1"
+                          title={`Cancel / remove ${o.name} from bill`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <span className="text-xs text-muted-foreground">Food &amp; Drinks:</span>
+                  <div className="font-semibold text-foreground text-sm mt-0.5">{currencyStr} 0.00</div>
+                </div>
+              )}
 
               {bill.discount > 0 && (
                 <div className="col-span-2 flex justify-between items-center text-xs text-emerald-400 border-t border-border/30 pt-1.5 mt-1">
@@ -1073,7 +1151,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                   </tr>
                 )}
 
-                {(session?.orders || []).map((o, idx) => (
+                {(currentOrders || []).map((o, idx) => (
                   <tr key={idx}>
                     <td className="py-1">{o.name}</td>
                     <td className="text-center py-1">{o.quantity}</td>

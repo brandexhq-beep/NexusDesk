@@ -4,8 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { db } from '../services/db';
 import type { Session, MenuItem, SessionOrder } from '../types';
-import { Minus, Plus, ShoppingCart, Search } from 'lucide-react';
+import { Minus, Plus, ShoppingCart, Search, Trash2, AlertTriangle, Utensils } from 'lucide-react';
 import { fuzzySearch } from '../lib/search';
+import { toast } from 'sonner';
 
 interface AddFoodModalProps {
   session: Session | null;
@@ -75,30 +76,69 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
     }
   };
 
+  const handleRemoveItem = (itemId: string) => {
+    setCart(cart.filter(o => o.item_id !== itemId));
+  };
+
+  const handleClearCart = () => {
+    setCart([]);
+  };
+
+  // Check if anything changed from originalCart
+  const hasChanges = (() => {
+    if (cart.length !== originalCart.length) return true;
+    for (const c of cart) {
+      const orig = originalCart.find(o => o.item_id === c.item_id);
+      if (!orig || orig.quantity !== c.quantity) return true;
+    }
+    return false;
+  })();
+
+  const isRemovingAll = originalCart.length > 0 && cart.length === 0;
+
   const handleSave = async () => {
     if (!session) return;
     setLoading(true);
     try {
-      // Calculate deltas and update stock
-      for (const item of items) {
-        const originalItem = originalCart.find(o => o.item_id === item.id);
-        const cartItem = cart.find(o => o.item_id === item.id);
+      // Calculate deltas and update stock across all affected items
+      const allMenuItems = await db.menu.getAll();
+      const affectedItemIds = new Set([
+        ...originalCart.map(o => o.item_id),
+        ...cart.map(o => o.item_id)
+      ]);
+
+      for (const itemId of affectedItemIds) {
+        const originalItem = originalCart.find(o => o.item_id === itemId);
+        const cartItem = cart.find(o => o.item_id === itemId);
         
         const oldQty = originalItem ? originalItem.quantity : 0;
         const newQty = cartItem ? cartItem.quantity : 0;
         const delta = newQty - oldQty;
         
-        if (delta !== 0 && item.stock_quantity !== undefined) {
-          const newStock = item.stock_quantity - delta;
-          await db.menu.update(item.id, { stock_quantity: Math.max(0, newStock) });
+        if (delta !== 0) {
+          const menuItem = allMenuItems.find(i => i.id === itemId);
+          if (menuItem && menuItem.stock_quantity !== undefined) {
+            const newStock = Math.max(0, menuItem.stock_quantity - delta);
+            await db.menu.update(menuItem.id, { stock_quantity: newStock });
+          }
         }
       }
 
       await db.sessions.update(session.id, { orders: cart });
+
+      if (isRemovingAll) {
+        toast.success('All food items removed and stock restored');
+      } else if (cart.length < originalCart.length) {
+        toast.success('Food order updated and stock restored');
+      } else {
+        toast.success('Food order saved successfully');
+      }
+
       onAdd();
       onClose();
     } catch (e) {
       console.error(e);
+      toast.error('Failed to update food order');
     } finally {
       setLoading(false);
     }
@@ -117,8 +157,8 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
       <DialogContent className="bg-card text-card-foreground border-border max-w-2xl max-h-[85vh] overflow-hidden flex flex-col p-0">
         <DialogHeader className="p-6 pb-2 border-b border-border bg-muted/20">
           <DialogTitle className="flex items-center gap-2">
-            <ShoppingCart className="w-5 h-5 text-indigo-400" />
-            Add Food &amp; Drinks
+            <Utensils className="w-5 h-5 text-indigo-400" />
+            Manage Food &amp; Drinks
           </DialogTitle>
         </DialogHeader>
         
@@ -168,32 +208,59 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
           </div>
 
           {/* Cart View */}
-          <div className="w-full md:w-[280px] bg-muted/10 flex flex-col">
-            <div className="p-4 border-b border-border bg-muted/20">
-              <h3 className="text-sm font-medium text-foreground">Current Order</h3>
+          <div className="w-full md:w-[300px] bg-muted/10 flex flex-col">
+            <div className="p-4 border-b border-border bg-muted/20 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <ShoppingCart className="w-4 h-4 text-indigo-400" />
+                Current Order ({cart.reduce((sum, i) => sum + i.quantity, 0)})
+              </h3>
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearCart}
+                  className="text-xs text-red-400 hover:text-red-300 hover:underline flex items-center gap-1 font-medium transition-colors"
+                  title="Remove all items from this order"
+                >
+                  <Trash2 className="w-3 h-3" /> Clear
+                </button>
+              )}
             </div>
             
             <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-[200px]">
               {cart.map(order => (
                 <div key={order.item_id} className="flex flex-col gap-2 p-3 bg-background rounded-lg border border-border">
-                  <div className="flex justify-between items-start">
-                    <span className="text-sm font-medium text-foreground">{order.name}</span>
-                    <span className="text-sm font-bold text-emerald-500">₹{order.price_at_order * order.quantity}</span>
+                  <div className="flex justify-between items-start gap-2">
+                    <span className="text-sm font-medium text-foreground line-clamp-1">{order.name}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-sm font-bold text-emerald-500">₹{order.price_at_order * order.quantity}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(order.item_id)}
+                        className="text-muted-foreground hover:text-red-500 p-0.5 rounded transition-colors ml-1"
+                        title={`Remove ${order.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                   
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-muted-foreground">₹{order.price_at_order} each</span>
                     <div className="flex items-center gap-2 bg-muted rounded-md p-1">
                       <button 
+                        type="button"
                         onClick={() => updateQuantity(order.item_id, -1)}
                         className="w-6 h-6 flex items-center justify-center bg-background rounded text-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors"
+                        title="Decrease or remove"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
                       <span className="text-sm font-medium w-4 text-center">{order.quantity}</span>
                       <button 
+                        type="button"
                         onClick={() => updateQuantity(order.item_id, 1)}
                         className="w-6 h-6 flex items-center justify-center bg-background rounded text-foreground hover:bg-indigo-500 hover:text-white transition-colors"
+                        title="Increase quantity"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -202,10 +269,21 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
                 </div>
               ))}
 
-              {cart.length === 0 && (
+              {isRemovingAll && (
+                <div className="h-full flex flex-col items-center justify-center text-amber-400 py-6 text-center px-2">
+                  <AlertTriangle className="w-7 h-7 mb-2 text-amber-400 animate-pulse" />
+                  <span className="text-xs font-semibold">All Items Removed</span>
+                  <span className="text-[11px] text-muted-foreground mt-1">
+                    Click "Save &amp; Remove All Items" below to save changes and restore items back into stock.
+                  </span>
+                </div>
+              )}
+
+              {cart.length === 0 && !isRemovingAll && (
                 <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-8 opacity-50">
                   <ShoppingCart className="w-8 h-8 mb-2" />
                   <span className="text-sm">Cart is empty</span>
+                  <span className="text-xs text-muted-foreground mt-0.5">Click any menu item to add</span>
                 </div>
               )}
             </div>
@@ -217,10 +295,21 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
               </div>
               <Button 
                 onClick={handleSave} 
-                disabled={loading || cart.length === 0} 
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+                disabled={loading || !hasChanges} 
+                variant={isRemovingAll ? "destructive" : "default"}
+                className={`w-full font-semibold transition-all ${
+                  isRemovingAll 
+                    ? 'bg-red-600 hover:bg-red-700 text-white shadow-lg shadow-red-500/20' 
+                    : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                }`}
               >
-                {loading ? 'Saving...' : 'Save Order'}
+                {loading 
+                  ? 'Saving...' 
+                  : isRemovingAll 
+                    ? 'Save & Remove All Items' 
+                    : hasChanges 
+                      ? (originalCart.length > 0 ? 'Save Order Changes' : 'Save Order') 
+                      : 'No Changes'}
               </Button>
             </div>
           </div>

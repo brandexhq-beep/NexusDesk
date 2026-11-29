@@ -4,7 +4,7 @@ import type { Station, Session, PricingRule, Customer, Game } from '../types';
 import { calculateDynamicCost } from '../lib/pricing';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Gamepad2, Play, Square, Plus, CalendarDays, Bell, Users, BarChart3, Search, Pause, Clock, CreditCard, Pencil } from 'lucide-react';
+import { Gamepad2, Play, Square, Plus, CalendarDays, Bell, Users, BarChart3, Search, Pause, Clock, CreditCard, Pencil, Utensils } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { StartSessionModal } from '../components/StartSessionModal';
@@ -678,6 +678,10 @@ function StationCard({
     hour12: true
   }) : '';
 
+  const activeOrders = activeSession?.orders || [];
+  const activeOrderCount = activeOrders.reduce((sum, o) => sum + o.quantity, 0);
+  const activeFoodTotal = activeOrders.reduce((sum, o) => sum + (o.price_at_order * o.quantity), 0);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 15 }}
@@ -856,6 +860,24 @@ function StationCard({
                 </div>
               )}
 
+              {/* Food & Snacks Summary Badge (if any) */}
+              {activeOrders.length > 0 && activeSession && (
+                <button
+                  type="button"
+                  onClick={() => onAddFoodClick(activeSession)}
+                  className="flex items-center justify-between text-xs py-1 px-2 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 hover:bg-amber-500/20 transition-all text-left w-full group"
+                  title="Click to view, add, or cancel food & drinks"
+                >
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium truncate">
+                    <Utensils className="w-3 h-3 text-amber-400 shrink-0" />
+                    Snacks: {activeOrderCount} items
+                  </span>
+                  <span className="font-mono text-xs font-bold text-amber-200 shrink-0 ml-1 group-hover:underline">
+                    ₹ {activeFoodTotal.toFixed(2)} ✎
+                  </span>
+                </button>
+              )}
+
               <div className="flex items-center justify-between pt-0.5">
                 <span className="text-muted-foreground text-xs font-medium">Session Time</span>
                 <span className={`font-mono text-lg font-bold tracking-tight ${isPaused ? 'text-amber-300' : 'text-white'}`}>
@@ -924,9 +946,21 @@ function StationCard({
                 <Button variant="outline" title="Transfer Station / Players" size="sm" className="h-8 w-8 p-0 shrink-0 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300" onClick={() => activeSession && onTransferClick(activeSession)}>
                   <ArrowRightLeft className="w-3.5 h-3.5" />
                 </Button>
-                <Button variant="outline" size="sm" className="flex-1 h-8 border-white/10 hover:bg-white/5 text-xs px-2 min-w-0 font-medium" onClick={() => activeSession && onAddFoodClick(activeSession)}>
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  className={`flex-1 h-8 text-xs px-2 min-w-0 font-medium ${
+                    activeOrders.length > 0 
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20' 
+                      : 'border-white/10 hover:bg-white/5'
+                  }`} 
+                  onClick={() => activeSession && onAddFoodClick(activeSession)}
+                  title="Add or remove food & drinks"
+                >
                   <Plus className="w-3.5 h-3.5 mr-1 shrink-0" />
-                  <span className="truncate">Item</span>
+                  <span className="truncate">
+                    {activeOrders.length > 0 ? `Item (${activeOrders.length})` : 'Item'}
+                  </span>
                 </Button>
                 <Button variant="destructive" size="sm" className="flex-1 h-8 bg-red-500/20 text-red-500 hover:bg-red-500/30 border border-red-500/20 text-xs px-2 min-w-0 font-semibold" onClick={() => activeSession && onStopClick(activeSession)}>
                   <Square className="w-3.5 h-3.5 mr-1 shrink-0" />

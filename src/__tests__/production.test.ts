@@ -179,4 +179,56 @@ assert.strictEqual(gta60MinCost.cost, 300, 'GTA 6 for 60 mins (1 hr) must cost �
 
 console.log('✅ Test 5 Passed: Custom Game Pricing & Toggleable Expiry Verification');
 
+// Test 6: Food Order Cancellation & Stock Delta Math Verification
+interface MockOrderItem {
+  item_id: string;
+  name: string;
+  quantity: number;
+  price_at_order: number;
+}
+
+const originalCart: MockOrderItem[] = [
+  { item_id: 'coke-1', name: 'Coca Cola', quantity: 2, price_at_order: 40 },
+  { item_id: 'chips-1', name: 'Lays Classic', quantity: 1, price_at_order: 30 }
+];
+
+// Case A: Customer cancels Coca Cola entirely, keeps chips
+const updatedCartA: MockOrderItem[] = [
+  { item_id: 'chips-1', name: 'Lays Classic', quantity: 1, price_at_order: 30 }
+];
+
+const mockStockBefore = { 'coke-1': 8, 'chips-1': 15 };
+const affectedA = new Set([...originalCart.map(o => o.item_id), ...updatedCartA.map(o => o.item_id)]);
+const stockAfterA = { ...mockStockBefore };
+
+for (const id of affectedA) {
+  const oldQ = originalCart.find(o => o.item_id === id)?.quantity || 0;
+  const newQ = updatedCartA.find(o => o.item_id === id)?.quantity || 0;
+  const delta = newQ - oldQ;
+  stockAfterA[id as keyof typeof stockAfterA] = Math.max(0, stockAfterA[id as keyof typeof stockAfterA] - delta);
+}
+
+assert.strictEqual(stockAfterA['coke-1'], 10, 'Coke stock must restore from 8 back to 10 (+2)');
+assert.strictEqual(stockAfterA['chips-1'], 15, 'Chips stock must remain unchanged at 15');
+
+// Case B: Customer cancels all items (empty cart)
+const updatedCartB: MockOrderItem[] = [];
+const stockAfterB = { ...mockStockBefore };
+const affectedB = new Set([...originalCart.map(o => o.item_id), ...updatedCartB.map(o => o.item_id)]);
+
+for (const id of affectedB) {
+  const oldQ = originalCart.find(o => o.item_id === id)?.quantity || 0;
+  const newQ = updatedCartB.find(o => o.item_id === id)?.quantity || 0;
+  const delta = newQ - oldQ;
+  stockAfterB[id as keyof typeof stockAfterB] = Math.max(0, stockAfterB[id as keyof typeof stockAfterB] - delta);
+}
+
+assert.strictEqual(stockAfterB['coke-1'], 10, 'Coke stock must restore from 8 back to 10 (+2)');
+assert.strictEqual(stockAfterB['chips-1'], 16, 'Chips stock must restore from 15 back to 16 (+1)');
+
+const totalCostB = updatedCartB.reduce((sum, i) => sum + (i.price_at_order * i.quantity), 0);
+assert.strictEqual(totalCostB, 0, 'Cancelled cart total must be 0');
+
+console.log('✅ Test 6 Passed: Food Order Cancellation & Stock Delta Math Verification');
+
 console.log('\n--- ALL REGRESSION TESTS PASSED SUCCESSFULLY ---');
