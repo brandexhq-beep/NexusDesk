@@ -93,6 +93,7 @@ const createBrowserMockStorage = () => {
     { id: 'g2', name: 'Asphalt Legends', total_copies: 3, active: true },
     { id: 'g3', name: 'Split Fiction', total_copies: 3, active: true },
     { id: 'g4', name: 'GTA 5', total_copies: 3, active: true },
+    { id: 'g-gta6', name: 'GTA 6', total_copies: 2, active: true, category: 'ACTION / ADVENTURE', has_custom_pricing: true, custom_hourly_rate: 300, custom_rate_30min: 200 },
     { id: 'g5', name: 'God of War', total_copies: 2, active: true },
     { id: 'g6', name: 'Spider-Man 2', total_copies: 2, active: true },
     { id: 'g7', name: 'Ghost of Yōtei', total_copies: 2, active: true },

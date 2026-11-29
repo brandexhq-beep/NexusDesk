@@ -70,13 +70,31 @@ export function SessionDetailsModal({ session, station, onClose, onEditPayment }
             </div>
           )}
 
-          <div className="flex justify-between items-center border-b border-border pb-2 text-xs">
+          <div className="flex justify-between items-start border-b border-border pb-2 text-xs">
             <span className="text-muted-foreground">Payment Mode</span>
-            <span className="font-semibold uppercase tracking-wider text-indigo-300">
-              {session.payment_mode === 'mixed'
-                ? `Split (₹${session.cash_amount || 0} Cash + ₹${session.upi_amount || 0} UPI)`
-                : session.payment_mode || 'Cash'}
-            </span>
+            <div className="text-right">
+              {session.payment_mode === 'group_split' && session.group_shares && session.group_shares.length > 0 ? (
+                <div className="space-y-0.5">
+                  <span className="font-semibold uppercase tracking-wider text-cyan-300 block">
+                    Group Split ({session.group_shares.length}P)
+                  </span>
+                  <div className="text-[10px] text-muted-foreground space-y-0.5">
+                    {session.group_shares.map((sh, idx) => (
+                      <div key={idx} className="flex justify-end gap-1.5">
+                        <span className="text-indigo-200">{sh.customer_name}:</span>
+                        <span>₹{Number(sh.amount).toFixed(2)} ({sh.payment_mode.toUpperCase()})</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <span className="font-semibold uppercase tracking-wider text-indigo-300">
+                  {session.payment_mode === 'mixed'
+                    ? `Split (₹${session.cash_amount || 0} Cash + ₹${session.upi_amount || 0} UPI)`
+                    : session.payment_mode || 'Cash'}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="flex justify-between text-lg font-bold pt-2 text-emerald-400">

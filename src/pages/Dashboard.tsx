@@ -4,7 +4,7 @@ import type { Station, Session, PricingRule, Customer, Game } from '../types';
 import { calculateDynamicCost } from '../lib/pricing';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Gamepad2, Play, Square, Plus, CalendarDays, Bell, Users, BarChart3, Search, Pause, Clock, CreditCard } from 'lucide-react';
+import { Gamepad2, Play, Square, Plus, CalendarDays, Bell, Users, BarChart3, Search, Pause, Clock, CreditCard, Pencil } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { StartSessionModal } from '../components/StartSessionModal';
@@ -13,6 +13,8 @@ import { AddFoodModal } from '../components/AddFoodModal';
 import { PricingChartModal } from '../components/PricingChartModal';
 import { TransferSessionModal } from '../components/TransferSessionModal';
 import { EditPaymentModal } from '../components/EditPaymentModal';
+import { EditSessionCustomerModal } from '../components/EditSessionCustomerModal';
+import { RenameStationModal } from '../components/RenameStationModal';
 import { ArrowRightLeft } from 'lucide-react';
 
 export function Dashboard() {
@@ -27,6 +29,8 @@ export function Dashboard() {
   const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);
   const [lastCompletedSession, setLastCompletedSession] = useState<Session | null>(null);
   const [editPaymentSession, setEditPaymentSession] = useState<Session | null>(null);
+  const [editSessionCustomerData, setEditSessionCustomerData] = useState<{station: Station, session: Session, customer: Customer | null} | null>(null);
+  const [renamingStation, setRenamingStation] = useState<Station | null>(null);
   
   const [stationSearch, setStationSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'occupied' | 'free'>('all');
@@ -409,6 +413,8 @@ export function Dashboard() {
                           onTransferClick={(session) => setTransferModalData({station, session})}
                           onStopClick={(session) => handleOpenStopModal(station, session)}
                           onAddFoodClick={(session) => setFoodModalSession(session)}
+                          onEditCustomerClick={(session, customer) => setEditSessionCustomerData({station, session, customer})}
+                          onRenameStation={(st) => setRenamingStation(st)}
                           onStationUpdated={loadData}
                         />
                       ))}
@@ -466,6 +472,22 @@ export function Dashboard() {
         open={isPricingModalOpen}
         onClose={() => setIsPricingModalOpen(false)}
       />
+
+      <EditSessionCustomerModal
+        open={!!editSessionCustomerData}
+        session={editSessionCustomerData?.session || null}
+        station={editSessionCustomerData?.station || null}
+        customer={editSessionCustomerData?.customer || null}
+        onClose={() => setEditSessionCustomerData(null)}
+        onUpdated={loadData}
+      />
+
+      <RenameStationModal
+        station={renamingStation}
+        open={!!renamingStation}
+        onClose={() => setRenamingStation(null)}
+        onRenamed={loadData}
+      />
     </div>
   );
 }
@@ -480,6 +502,8 @@ function StationCard({
   onTransferClick,
   onStopClick, 
   onAddFoodClick,
+  onEditCustomerClick,
+  onRenameStation,
   onStationUpdated
 }: { 
   station: Station, 
@@ -491,6 +515,8 @@ function StationCard({
   onTransferClick: (session: Session) => void,
   onStopClick: (session: Session) => void, 
   onAddFoodClick: (session: Session) => void,
+  onEditCustomerClick: (session: Session, customer: Customer | null) => void,
+  onRenameStation?: (station: Station) => void,
   onStationUpdated?: () => void
 }) {
   const isRunning = station.status === 'occupied' || station.status === 'paused';
@@ -557,10 +583,11 @@ function StationCard({
     
     const extMins = activeSession.extended_minutes || 0;
     if (extMins > 0) {
-      tempCost += (extMins / 60) * station.hourly_rate;
+      const hourlyRate = activeSession.pricing_snapshot?.hourly_rate || station.hourly_rate;
+      tempCost += (extMins / 60) * hourlyRate;
     }
     
-    const foodTotal = activeSession.orders.reduce((sum, o) => sum + (o.price_at_order * o.quantity), 0);
+    const foodTotal = (activeSession.orders || []).reduce((sum, o) => sum + (o.price_at_order * o.quantity), 0);
     setCurrentCost(tempCost + foodTotal);
 
     // Determine if currently in happy hour
@@ -669,6 +696,19 @@ function StationCard({
             <CardTitle className="text-sm font-bold flex items-center gap-1.5 truncate min-w-0 flex-1">
               <Gamepad2 className="w-4 h-4 text-primary shrink-0" />
               <span className="truncate">{station.name}</span>
+              {onRenameStation && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRenameStation(station);
+                  }}
+                  className="text-muted-foreground/50 hover:text-indigo-400 p-0.5 rounded transition-colors shrink-0"
+                  title="Rename Station"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
             </CardTitle>
             <div className="flex items-center gap-1 shrink-0">
               <div className="flex items-center bg-black/40 border border-white/10 rounded px-0.5 py-0.5">
@@ -732,11 +772,27 @@ function StationCard({
                     )}
                   </div>
                 </div>
-                <span className={`px-1.5 py-0.5 rounded text-[9px] font-semibold border shrink-0 ${
-                  customer ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300' : 'bg-white/5 border-white/10 text-muted-foreground'
-                }`}>
-                  {customer ? 'Member' : 'Walk-in'}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (activeSession) onEditCustomerClick(activeSession, customer);
+                    }}
+                    className="h-6 px-1.5 text-[10px] text-indigo-300 hover:text-white hover:bg-indigo-600/30 gap-1 border border-indigo-400/20"
+                    title="Fix name/phone typo or switch customer"
+                  >
+                    <Pencil className="w-3 h-3 text-indigo-400" />
+                    <span>{customer ? 'Edit' : '+ Assign'}</span>
+                  </Button>
+                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-semibold border shrink-0 ${
+                    customer ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  }`}>
+                    {customer ? 'Member' : 'Walk-in'}
+                  </span>
+                </div>
               </div>
 
               {/* Selected / Running Game Display */}

@@ -7,6 +7,9 @@ export interface Game {
   active: boolean;
   category?: string;
   seed_id?: string;
+  has_custom_pricing?: boolean;
+  custom_hourly_rate?: number; // e.g. 300 for GTA 6
+  custom_rate_30min?: number;  // e.g. 200 for GTA 6
 }
 
 export interface ReviewRequest {
@@ -67,7 +70,17 @@ export interface Customer {
   created_at: number | Date; // Depending on Firestore timestamp vs JS Date
 }
 
-export type PaymentMode = 'cash' | 'upi' | 'wallet' | 'mixed' | 'card';
+export type PaymentMode = 'cash' | 'upi' | 'wallet' | 'mixed' | 'card' | 'group_split';
+
+export interface GroupPayerShare {
+  id: string;
+  customer_id?: string | null;
+  customer_name: string;
+  phone?: string;
+  amount: number;
+  payment_mode: 'cash' | 'upi' | 'wallet';
+  send_invoice?: boolean;
+}
 
 export type SessionStatus = 'active' | 'completed';
 
@@ -123,6 +136,7 @@ export interface Session {
   paused_at?: number | null;
   total_paused_ms?: number;
   checkout_paused?: boolean;
+  group_shares?: GroupPayerShare[];
 }
 
 export type MenuCategory = 'snack' | 'drink' | 'combo' | 'package';

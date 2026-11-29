@@ -103,4 +103,80 @@ assert.strictEqual(checkItemAlert({ id: 'item-1', stock: 4 }), true, 'Subsequent
 
 console.log('✅ Test 3 Passed: Inventory Alert State Machine & Deduplication');
 
+// Test 4: Loyalty Points Expiry Calculation & Nudge Generation
+import { getLoyaltyExpiryInfo, generateLoyaltyNudgeMessage } from '../lib/loyalty.ts';
+import type { Customer, AppSettings } from '../types/index.ts';
+
+const testSettings: AppSettings = {
+  cafe_name: 'Sara Gaming Zone',
+  currency_symbol: '₹',
+  loyalty_enabled: true,
+  loyalty_expiry_enabled: true,
+  loyalty_expiry_days: 30,
+  loyalty_conversion_rate: 10,
+};
+
+// Customer with points updated 28.5 days ago (expires in 1.5 days -> <= 3 days = expiring soon)
+const custExpiringSoon: Customer = {
+  id: 'cust-exp-1',
+  name: 'Karan Patel',
+  phone: '+91 9876543210',
+  wallet_balance: 0,
+  available_minutes: 0,
+  loyalty_points: 200,
+  loyalty_points_updated_at: Date.now() - 28.5 * 24 * 60 * 60 * 1000,
+  created_at: Date.now() - 60 * 24 * 60 * 60 * 1000,
+};
+
+const expInfo = getLoyaltyExpiryInfo(custExpiringSoon, testSettings);
+assert.strictEqual(expInfo.isExpiringSoon, true, 'Points updated 28.5 days ago with 30-day expiry must be expiring soon');
+assert.strictEqual(expInfo.pointsValueCurrency, 20, '200 points at 10 rate must equal 20 currency');
+
+const nudgeText = generateLoyaltyNudgeMessage(custExpiringSoon, testSettings, expInfo);
+assert.ok(nudgeText.includes('200 Loyalty Points'), 'Nudge message must contain point count');
+assert.ok(nudgeText.includes('Sara Gaming Zone'), 'Nudge message must contain cafe name');
+
+console.log('✅ Test 4 Passed: Loyalty Expiry Info & Nudge Generation');
+
+// Test 5: Custom Game Pricing & Toggleable Expiry Verification
+const disabledExpirySettings: AppSettings = {
+  ...testSettings,
+  loyalty_expiry_enabled: false,
+};
+const expDisabledInfo = getLoyaltyExpiryInfo(custExpiringSoon, disabledExpirySettings);
+assert.strictEqual(expDisabledInfo.isEnabled, false, 'When loyalty_expiry_enabled is false, points expiry must be disabled');
+assert.strictEqual(expDisabledInfo.isExpiringSoon, false, 'When expiry is disabled, isExpiringSoon must be false');
+
+// Verify GTA 6 Dynamic Cost with Custom Game Pricing Snapshot
+const gta6Snapshot = {
+  category_id: 'game-gta-6',
+  category_name: 'GTA 6 Special Rate',
+  durations: [30, 60],
+  player_counts: [1],
+  price_matrix: {
+    30: { 1: 200 },
+    60: { 1: 300 },
+  },
+  hourly_rate: 300,
+  rate_30min: 200,
+};
+
+const stationTest = {
+  id: 'st-1',
+  name: 'PS5 Unit 1',
+  type: 'ps5',
+  hourly_rate: 200,
+  status: 'free' as const,
+  overtime_block_minutes: 15,
+  grace_period_minutes: 0,
+};
+
+const gta30MinCost = calculateDynamicCost(0, 30 * 60000, stationTest, [], 0, 1, gta6Snapshot);
+assert.strictEqual(gta30MinCost.cost, 200, 'GTA 6 for 30 mins must cost ₹200');
+
+const gta60MinCost = calculateDynamicCost(0, 60 * 60000, stationTest, [], 0, 1, gta6Snapshot);
+assert.strictEqual(gta60MinCost.cost, 300, 'GTA 6 for 60 mins (1 hr) must cost ₹300');
+
+console.log('✅ Test 5 Passed: Custom Game Pricing & Toggleable Expiry Verification');
+
 console.log('\n--- ALL REGRESSION TESTS PASSED SUCCESSFULLY ---');

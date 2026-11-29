@@ -5,10 +5,11 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { db, whatsapp } from '../services/db';
-import type { Station, Session, Customer, PricingRule, AppSettings, PaymentMode } from '../types';
+import type { Station, Session, Customer, PricingRule, AppSettings, PaymentMode, GroupPayerShare } from '../types';
 import { calculateDynamicCost } from '../lib/pricing';
-import { generateInvoiceText } from '../lib/invoice';
-import { Banknote, QrCode, Wallet, Split, Sparkles } from 'lucide-react';
+import { generateInvoiceText, generateGroupSplitInvoiceText } from '../lib/invoice';
+import { Banknote, QrCode, Wallet, Split, Sparkles, Pencil, Users } from 'lucide-react';
+import { EditSessionCustomerModal } from './EditSessionCustomerModal';
 import { toast } from 'sonner';
 
 interface StopSessionModalProps {
@@ -40,6 +41,41 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
   const [sendInvoice, setSendInvoice] = useState(false);
   const [manualGameCost, setManualGameCost] = useState<string>('');
   const [isManualOverride, setIsManualOverride] = useState(false);
+  const [isEditCustomerOpen, setIsEditCustomerOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
+  const [groupSplitCount, setGroupSplitCount] = useState<number>(2);
+  const [groupShares, setGroupShares] = useState<GroupPayerShare[]>([]);
+
+  const distributeEvenShares = (
+    count: number,
+    total: number,
+    existingShares?: GroupPayerShare[],
+    primaryCust?: Customer | null
+  ): GroupPayerShare[] => {
+    const base = Math.floor((total / count) * 100) / 100;
+    const remainder = Math.round((total - base * count) * 100) / 100;
+
+    const shares: GroupPayerShare[] = [];
+    for (let i = 0; i < count; i++) {
+      const existing = existingShares?.[i];
+      const isP1 = i === 0;
+      const shareAmount = i === 0 ? Math.round((base + remainder) * 100) / 100 : base;
+      const custObj = isP1 && primaryCust ? primaryCust : null;
+
+      shares.push({
+        id: existing?.id || `share-${i + 1}-${Date.now()}`,
+        customer_id: existing?.customer_id ?? (custObj ? custObj.id : null),
+        customer_name: existing?.customer_name || (custObj ? custObj.name : `Player ${i + 1}`),
+        phone: existing?.phone || (custObj?.phone ? custObj.phone.replace('+91 ', '') : ''),
+        amount: shareAmount,
+        payment_mode: existing?.payment_mode || (i % 2 === 1 ? 'upi' : 'cash'),
+        send_invoice: existing?.send_invoice ?? (isP1 && !!custObj?.phone),
+      });
+    }
+    return shares;
+  };
 
   useEffect(() => {
     isCompletedRef.current = false;
@@ -50,6 +86,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
       setConversionRate(s.loyalty_conversion_rate || 10);
       setSettings(s);
     });
+    db.customers.getAll().then(setAllCustomers);
   }, []);
 
   useEffect(() => {
@@ -60,8 +97,9 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
 
     const init = async () => {
       let currentCust: Customer | null = null;
-      if (session.customer_id) {
-        const found = await db.customers.getById(session.customer_id);
+      const latestSession = (await db.sessions.getById(session.id)) || session;
+      if (latestSession.customer_id) {
+        const found = await db.customers.getById(latestSession.customer_id);
         if (found) {
           currentCust = found;
           setCustomer(found);
@@ -96,11 +134,12 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
 
       const extMins = session.extended_minutes || 0;
       if (extMins > 0) {
-        calculatedGameCost += (extMins / 60) * station.hourly_rate;
+        const hourlyRate = session.pricing_snapshot?.hourly_rate || station.hourly_rate;
+        calculatedGameCost += (extMins / 60) * hourlyRate;
       }
 
       setMinutesUsed(usedMins);
-      const foodCost = session.orders.reduce((sum, o) => sum + (o.price_at_order * o.quantity), 0);
+      const foodCost = (session.orders || []).reduce((sum, o) => sum + (o.price_at_order * o.quantity), 0);
       const totalMins = Math.ceil(effectivePlayedMs / 60000);
 
       const effectiveGameCost = isManualOverride && manualGameCost !== '' ? Number(manualGameCost) || 0 : calculatedGameCost;
@@ -119,7 +158,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
     };
 
     init();
-  }, [session, station, rules, isManualOverride, manualGameCost, stopTime]);
+  }, [session, station, rules, isManualOverride, manualGameCost, stopTime, refreshKey]);
 
   useEffect(() => {
     const ptsDiscount = pointsToRedeem / conversionRate;
@@ -165,7 +204,54 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
       const otherHalf = (bill.total - parseFloat(half)).toFixed(2);
       setSplitCash(half);
       setSplitUpi(otherHalf);
+    } else if (mode === 'group_split') {
+      const count = groupSplitCount || Math.max(2, Math.min(4, session?.num_players || 2));
+      setGroupSplitCount(count);
+      setGroupShares(distributeEvenShares(count, bill.total, groupShares, customer));
     }
+  };
+
+  const handleGroupCountChange = (count: number) => {
+    setGroupSplitCount(count);
+    setGroupShares(distributeEvenShares(count, bill.total, groupShares, customer));
+  };
+
+  const handleGroupShareFieldChange = (
+    index: number,
+    field: keyof GroupPayerShare,
+    value: any
+  ) => {
+    setGroupShares((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], [field]: value };
+      return next;
+    });
+  };
+
+  const handleLinkCustomerToShare = (index: number, customerId: string) => {
+    if (customerId === 'custom') {
+      handleGroupShareFieldChange(index, 'customer_id', null);
+      return;
+    }
+    const found = allCustomers.find((c) => c.id === customerId);
+    if (found) {
+      setGroupShares((prev) => {
+        const next = [...prev];
+        next[index] = {
+          ...next[index],
+          customer_id: found.id,
+          customer_name: found.name,
+          phone: found.phone ? found.phone.replace('+91 ', '').replace(/\D/g, '') : '',
+          send_invoice: Boolean(found.phone),
+        };
+        return next;
+      });
+    }
+  };
+
+  const handleAutoBalanceShares = () => {
+    setGroupShares(distributeEvenShares(groupSplitCount, bill.total, groupShares, customer));
+    toast.success('Shares balanced evenly!');
   };
 
   const handleSplitCashChange = (valStr: string) => {
@@ -213,6 +299,52 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
           setLoading(false);
           return;
         }
+      } else if (paymentMode === 'group_split') {
+        const sumShares = Math.round(
+          groupShares.reduce((acc, s) => acc + (Number(s.amount) || 0), 0) * 100
+        ) / 100;
+        const targetTotal = Math.round(bill.total * 100) / 100;
+
+        if (Math.abs(sumShares - targetTotal) > 0.05) {
+          toast.error(
+            `Group Split total (₹${sumShares.toFixed(2)}) must equal bill total ₹${bill.total.toFixed(2)}. Click Auto-Balance to fix.`
+          );
+          setLoading(false);
+          return;
+        }
+
+        for (const share of groupShares) {
+          if (!share.customer_name?.trim()) {
+            toast.error('Each player must have a name');
+            setLoading(false);
+            return;
+          }
+          if (share.payment_mode === 'wallet') {
+            if (!share.customer_id) {
+              toast.error(`"${share.customer_name}" is paying via Wallet but has no linked customer profile.`);
+              setLoading(false);
+              return;
+            }
+            const cProfile = await db.customers.getById(share.customer_id);
+            if (!cProfile || (cProfile.wallet_balance || 0) < share.amount) {
+              toast.error(
+                `"${share.customer_name}" has insufficient wallet balance (₹${cProfile?.wallet_balance || 0}) for share of ₹${share.amount}`
+              );
+              setLoading(false);
+              return;
+            }
+          }
+        }
+
+        finalCash = groupShares
+          .filter((s) => s.payment_mode === 'cash')
+          .reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
+        finalUpi = groupShares
+          .filter((s) => s.payment_mode === 'upi')
+          .reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
+        finalWallet = groupShares
+          .filter((s) => s.payment_mode === 'wallet')
+          .reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
       }
 
       const freezeEnd = stopTime || (session.is_paused && session.paused_at ? session.paused_at : Date.now());
@@ -231,6 +363,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         cash_amount: finalCash,
         upi_amount: finalUpi,
         wallet_amount: finalWallet,
+        group_shares: paymentMode === 'group_split' ? groupShares : undefined,
         split_breakdown: {
           cash: finalCash,
           upi: finalUpi,
@@ -242,7 +375,66 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
       await db.stations.update(station.id, { status: 'free' });
 
       // 3. Handle Customer tab/wallet/loyalty
-      if (customer) {
+      if (paymentMode === 'group_split') {
+        for (const share of groupShares) {
+          if (share.customer_id) {
+            const member = await db.customers.getById(share.customer_id);
+            if (member) {
+              let newWBal = member.wallet_balance || 0;
+              if (share.payment_mode === 'wallet') {
+                newWBal = Math.max(0, newWBal - share.amount);
+              }
+              const ptsEarned =
+                settings?.loyalty_enabled !== false
+                  ? Math.floor(share.amount / (conversionRate || 10))
+                  : 0;
+              const newPts = (member.loyalty_points || 0) + ptsEarned;
+
+              await db.transactions.add({
+                customer_id: member.id,
+                type: 'session_charge',
+                amount: share.amount,
+                points: ptsEarned,
+                note: `Group Split Share (${share.payment_mode.toUpperCase()}) at ${station.name}`,
+                session_id: session.id,
+              });
+
+              await db.customers.update(member.id, {
+                wallet_balance: newWBal,
+                loyalty_points: newPts,
+                loyalty_points_updated_at: Date.now(),
+              });
+            }
+          }
+
+          // Individual WhatsApp receipt for this player share
+          if (share.send_invoice && share.phone && settings) {
+            try {
+              const ptsEarned =
+                settings?.loyalty_enabled !== false
+                  ? Math.floor(share.amount / (conversionRate || 10))
+                  : 0;
+              const invoiceText = generateGroupSplitInvoiceText(
+                station,
+                settings,
+                share,
+                bill.total,
+                groupShares.length,
+                ptsEarned
+              );
+
+              await whatsapp.sendInvoice({
+                phone: share.phone,
+                message: invoiceText,
+                eventId: `checkout_groupshare_${session.id}_${share.id}`,
+                bypassDailyLimit: true,
+              });
+            } catch (err) {
+              console.error(`Failed to send WhatsApp to player ${share.customer_name}:`, err);
+            }
+          }
+        }
+      } else if (customer) {
         let newWalletBalance = customer.wallet_balance || 0;
         let transactionNote = `Session at ${station.name} (${paymentMode.toUpperCase()})`;
 
@@ -283,7 +475,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
       }
 
       // 4. Send Invoice via WhatsApp if requested
-      if (sendInvoice && customer?.phone && settings) {
+      if (paymentMode !== 'group_split' && sendInvoice && customer?.phone && settings) {
         try {
           const invoiceText = generateInvoiceText(
             {
@@ -337,6 +529,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         cash_amount: finalCash,
         upi_amount: finalUpi,
         wallet_amount: finalWallet,
+        group_shares: paymentMode === 'group_split' ? groupShares : undefined,
         split_breakdown: {
           cash: finalCash,
           upi: finalUpi,
@@ -379,6 +572,34 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
           </DialogHeader>
 
           <div className="p-4 space-y-4 flex-1">
+            {/* Customer Profile Banner & Quick Typo / Switch */}
+            <div className="p-2.5 rounded-lg bg-indigo-950/40 border border-indigo-500/30 flex items-center justify-between shadow-sm">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center text-indigo-300 font-bold text-xs uppercase shrink-0">
+                  {customer ? customer.name.charAt(0) : 'W'}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-indigo-200 truncate">
+                    {customer ? customer.name : 'Walk-in Customer'}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    {customer?.phone || 'No phone attached'}
+                  </div>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setIsEditCustomerOpen(true)}
+                className="h-7 px-2 text-xs border-indigo-500/30 text-indigo-300 hover:text-white hover:bg-indigo-600/20 gap-1.5 shrink-0"
+                title="Fix name or phone typo or switch customer before checkout"
+              >
+                <Pencil className="w-3.5 h-3.5 text-indigo-400" />
+                <span>{customer ? 'Fix / Change' : 'Attach Customer'}</span>
+              </Button>
+            </div>
+
             {/* Bill Breakdown Summary Cards */}
             <div className="grid grid-cols-2 gap-3 bg-muted/40 p-3 rounded-lg border border-border/50">
               <div>
@@ -491,18 +712,18 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                 <span className="text-[11px] font-normal text-indigo-400 capitalize">Mode: {paymentMode}</span>
               </Label>
               
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {/* Cash */}
                 <button
                   type="button"
                   onClick={() => handlePaymentModeChange('cash')}
-                  className={`p-2.5 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
+                  className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
                     paymentMode === 'cash' 
                       ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300 shadow-sm shadow-emerald-500/20' 
                       : 'bg-background hover:bg-muted/40 border-border text-muted-foreground'
                   }`}
                 >
-                  <Banknote className="w-5 h-5 text-emerald-400" />
+                  <Banknote className="w-4 h-4 text-emerald-400" />
                   <span className="text-xs font-semibold">Cash</span>
                 </button>
 
@@ -510,14 +731,14 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                 <button
                   type="button"
                   onClick={() => handlePaymentModeChange('upi')}
-                  className={`p-2.5 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
+                  className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
                     paymentMode === 'upi' 
                       ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300 shadow-sm shadow-indigo-500/20' 
                       : 'bg-background hover:bg-muted/40 border-border text-muted-foreground'
                   }`}
                 >
-                  <QrCode className="w-5 h-5 text-indigo-400" />
-                  <span className="text-xs font-semibold">UPI / Online</span>
+                  <QrCode className="w-4 h-4 text-indigo-400" />
+                  <span className="text-xs font-semibold">UPI</span>
                 </button>
 
                 {/* Wallet */}
@@ -525,7 +746,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                   type="button"
                   disabled={!customer || (customer.wallet_balance || 0) < bill.total}
                   onClick={() => handlePaymentModeChange('wallet')}
-                  className={`p-2.5 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
+                  className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
                     paymentMode === 'wallet' 
                       ? 'bg-purple-600/20 border-purple-500 text-purple-300 shadow-sm shadow-purple-500/20' 
                       : (!customer || (customer.wallet_balance || 0) < bill.total)
@@ -533,7 +754,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                         : 'bg-background hover:bg-muted/40 border-border text-muted-foreground'
                   }`}
                 >
-                  <Wallet className="w-5 h-5 text-purple-400" />
+                  <Wallet className="w-4 h-4 text-purple-400" />
                   <span className="text-xs font-semibold">Wallet</span>
                   <span className="text-[9px] text-muted-foreground">Bal: {currencyStr}{customer?.wallet_balance || 0}</span>
                 </button>
@@ -542,16 +763,194 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                 <button
                   type="button"
                   onClick={() => handlePaymentModeChange('mixed')}
-                  className={`p-2.5 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
+                  className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
                     paymentMode === 'mixed' 
                       ? 'bg-amber-600/20 border-amber-500 text-amber-300 shadow-sm shadow-amber-500/20' 
                       : 'bg-background hover:bg-muted/40 border-border text-muted-foreground'
                   }`}
                 >
-                  <Split className="w-5 h-5 text-amber-400" />
+                  <Split className="w-4 h-4 text-amber-400" />
                   <span className="text-xs font-semibold">Split (Cash+UPI)</span>
                 </button>
+
+                {/* Group Split (2-4 Players) */}
+                <button
+                  type="button"
+                  onClick={() => handlePaymentModeChange('group_split')}
+                  className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all ${
+                    paymentMode === 'group_split'
+                      ? 'bg-cyan-600/20 border-cyan-500 text-cyan-300 shadow-sm shadow-cyan-500/20' 
+                      : 'bg-background hover:bg-muted/40 border-border text-muted-foreground'
+                  }`}
+                >
+                  <Users className="w-4 h-4 text-cyan-400" />
+                  <span className="text-xs font-semibold">Group Split</span>
+                  <span className="text-[9px] text-cyan-300/80">2-4 Players</span>
+                </button>
               </div>
+
+              {/* Group Split Builder Details Box */}
+              {paymentMode === 'group_split' && (
+                <div className="bg-cyan-950/20 border border-cyan-500/30 rounded-lg p-3 space-y-3 mt-2 animate-in fade-in duration-200">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-cyan-400" />
+                      <span className="text-xs font-bold text-cyan-300">Auto-Split Across Players</span>
+                    </div>
+                    {/* Player count tabs */}
+                    <div className="flex items-center bg-black/40 border border-white/10 rounded-md p-0.5 text-xs">
+                      {[2, 3, 4].map(num => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => handleGroupCountChange(num)}
+                          className={`px-2.5 py-0.5 rounded text-[11px] font-semibold transition-all ${
+                            groupSplitCount === num
+                              ? 'bg-cyan-600 text-white shadow-sm'
+                              : 'text-muted-foreground hover:text-white'
+                          }`}
+                        >
+                          {num} Players
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Balance checker & auto-balance button */}
+                  {(() => {
+                    const sum = Math.round(groupShares.reduce((a, s) => a + (Number(s.amount) || 0), 0) * 100) / 100;
+                    const diff = Math.round((bill.total - sum) * 100) / 100;
+                    const isMatched = Math.abs(diff) < 0.05;
+
+                    return (
+                      <div className={`p-2 rounded flex items-center justify-between text-xs ${
+                        isMatched
+                          ? 'bg-emerald-950/30 border border-emerald-500/30 text-emerald-300'
+                          : 'bg-amber-950/30 border border-amber-500/40 text-amber-300'
+                      }`}>
+                        <span>
+                          Split Total: <strong>{currencyStr}{sum.toFixed(2)}</strong> / {currencyStr}{bill.total.toFixed(2)}
+                          {!isMatched && <span className="ml-1 text-red-400 font-bold">(Diff: {currencyStr}{diff.toFixed(2)})</span>}
+                        </span>
+                        {!isMatched && (
+                          <button
+                            type="button"
+                            onClick={handleAutoBalanceShares}
+                            className="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 rounded text-[10px] font-bold text-amber-300"
+                          >
+                            ⚡ Auto-Balance
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Player Shares List */}
+                  <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                    {groupShares.map((share, idx) => {
+                      const linkedCust = allCustomers.find(c => c.id === share.customer_id);
+
+                      return (
+                        <div key={share.id} className="p-2.5 rounded-md bg-black/40 border border-white/10 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">
+                              Player {idx + 1}
+                            </span>
+                            {/* Registered Member Dropdown */}
+                            <select
+                              value={share.customer_id || 'custom'}
+                              onChange={(e) => handleLinkCustomerToShare(idx, e.target.value)}
+                              className="text-[11px] bg-background border border-white/10 rounded px-1.5 py-0.5 text-foreground max-w-[170px] truncate"
+                            >
+                              <option value="custom">Custom / Walk-in</option>
+                              {allCustomers.map(c => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name} {c.phone ? `(${c.phone.slice(-4)})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">Name</Label>
+                              <Input
+                                value={share.customer_name}
+                                onChange={(e) => handleGroupShareFieldChange(idx, 'customer_name', e.target.value)}
+                                className="h-7 text-xs bg-background/60"
+                                placeholder={`Player ${idx + 1}`}
+                              />
+                            </div>
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">Phone (WhatsApp)</Label>
+                              <Input
+                                value={share.phone || ''}
+                                maxLength={10}
+                                onChange={(e) => handleGroupShareFieldChange(idx, 'phone', e.target.value.replace(/\D/g, ''))}
+                                className="h-7 text-xs bg-background/60 font-mono"
+                                placeholder="9876543210"
+                              />
+                            </div>
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">Amount ({currencyStr})</Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={share.amount}
+                                onChange={(e) => handleGroupShareFieldChange(idx, 'amount', parseFloat(e.target.value) || 0)}
+                                className="h-7 text-xs bg-background/60 font-mono font-bold text-cyan-300"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            {/* Mode selector */}
+                            <div className="flex items-center gap-1">
+                              {(['cash', 'upi', 'wallet'] as const).map(m => {
+                                const isWalletDisabled = m === 'wallet' && (!linkedCust || (linkedCust.wallet_balance || 0) < share.amount);
+                                return (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    disabled={isWalletDisabled}
+                                    onClick={() => handleGroupShareFieldChange(idx, 'payment_mode', m)}
+                                    className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase border transition-all ${
+                                      share.payment_mode === m
+                                        ? m === 'cash' ? 'bg-emerald-600/30 border-emerald-500 text-emerald-300'
+                                          : m === 'upi' ? 'bg-indigo-600/30 border-indigo-500 text-indigo-300'
+                                          : 'bg-purple-600/30 border-purple-500 text-purple-300'
+                                        : isWalletDisabled
+                                        ? 'opacity-30 cursor-not-allowed bg-transparent border-white/5 text-muted-foreground'
+                                        : 'bg-white/5 border-white/10 text-muted-foreground hover:text-white'
+                                    }`}
+                                  >
+                                    {m}
+                                    {m === 'wallet' && linkedCust && ` (₹${linkedCust.wallet_balance})`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* WhatsApp invoice toggle */}
+                            {share.phone && (
+                              <label className="flex items-center gap-1.5 cursor-pointer text-[10px] text-indigo-300">
+                                <input
+                                  type="checkbox"
+                                  checked={share.send_invoice}
+                                  onChange={(e) => handleGroupShareFieldChange(idx, 'send_invoice', e.target.checked)}
+                                  className="w-3.5 h-3.5 rounded border-white/10 text-indigo-500 cursor-pointer"
+                                />
+                                <span>WhatsApp Receipt</span>
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Split Details Input Box */}
               {paymentMode === 'mixed' && (
@@ -674,7 +1073,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                   </tr>
                 )}
 
-                {session?.orders.map((o, idx) => (
+                {(session?.orders || []).map((o, idx) => (
                   <tr key={idx}>
                     <td className="py-1">{o.name}</td>
                     <td className="text-center py-1">{o.quantity}</td>
@@ -717,6 +1116,17 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
               {paymentMode === 'upi' && `UPI / ONLINE (${currencyStr}${bill.total.toFixed(2)})`}
               {paymentMode === 'wallet' && `WALLET (${currencyStr}${bill.total.toFixed(2)})`}
               {paymentMode === 'mixed' && `SPLIT: ${currencyStr}${parseFloat(splitCash || '0').toFixed(2)} Cash + ${currencyStr}${parseFloat(splitUpi || '0').toFixed(2)} UPI`}
+              {paymentMode === 'group_split' && (
+                <div className="mt-1">
+                  <span className="font-semibold block mb-0.5">GROUP SPLIT ({groupShares.length} PLAYERS):</span>
+                  {groupShares.map((s, idx) => (
+                    <div key={idx} className="flex justify-between text-[9px] py-0.5 border-b border-gray-200 last:border-0">
+                      <span>{s.customer_name} ({s.payment_mode.toUpperCase()})</span>
+                      <span>{currencyStr} {Number(s.amount).toFixed(2)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {settings?.loyalty_enabled !== false && (
@@ -736,6 +1146,17 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
           </div>
         </div>
       </DialogContent>
+
+      <EditSessionCustomerModal
+        open={isEditCustomerOpen}
+        session={session}
+        station={station}
+        customer={customer}
+        onClose={() => setIsEditCustomerOpen(false)}
+        onUpdated={() => {
+          setRefreshKey(k => k + 1);
+        }}
+      />
     </Dialog>
   );
 }

@@ -955,18 +955,31 @@ export function Settings() {
                 <div className="pt-4 border-t border-white/5 space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <Label className="text-base">Enable Points Expiration</Label>
-                      <p className="text-xs text-muted-foreground mt-1">If enabled, unused points will automatically expire after a set time.</p>
+                      <Label className="text-base">Points Expiration (Expire vs Never Expire)</Label>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {formData.loyalty_expiry_enabled
+                          ? `Active: Points expire after ${formData.loyalty_expiry_days || 30} days.`
+                          : 'Turned Off: Loyalty points never expire (Points last forever).'}
+                      </p>
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input 
-                        type="checkbox" 
-                        className="sr-only peer" 
-                        checked={formData.loyalty_expiry_enabled}
-                        onChange={(e) => setFormData({...formData, loyalty_expiry_enabled: e.target.checked})}
-                      />
-                      <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
-                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${
+                        formData.loyalty_expiry_enabled
+                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                          : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                      }`}>
+                        {formData.loyalty_expiry_enabled ? 'Expires' : 'Never Expire'}
+                      </span>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input 
+                          type="checkbox" 
+                          className="sr-only peer" 
+                          checked={formData.loyalty_expiry_enabled}
+                          onChange={(e) => setFormData({...formData, loyalty_expiry_enabled: e.target.checked})}
+                        />
+                        <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                      </label>
+                    </div>
                   </div>
                   
                   {formData.loyalty_expiry_enabled && (
@@ -979,7 +992,7 @@ export function Settings() {
                         onChange={(e) => setFormData({...formData, loyalty_expiry_days: e.target.value})}
                         className="border-white/10 bg-background/50"
                       />
-                      <p className="text-[10px] text-muted-foreground">e.g., 30 for one month. A 1-week warning will be sent via WhatsApp.</p>
+                      <p className="text-[10px] text-muted-foreground">e.g., 30 for one month. In-app expiry alerts will appear 3 days before lapse.</p>
                     </div>
                   )}
                 </div>

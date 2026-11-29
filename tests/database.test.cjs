@@ -75,6 +75,51 @@ describe('Database IPC & WAL Backup', () => {
     assert.equal(updated.note, 'Session (UPI)');
   });
 
+  it('updates customer details and reassigns session customer cleanly', async () => {
+    const addCustomer = handlers.get('db:customers:add');
+    const updateCustomer = handlers.get('db:customers:update');
+    const getCustomerById = handlers.get('db:customers:getById');
+    const updateSession = handlers.get('db:sessions:update');
+    const getAllSessions = handlers.get('db:sessions:getAll');
+
+    await addCustomer(null, { id: 'cust-typo', name: 'Rajehs', phone: '+91 9876543210' });
+    await updateCustomer(null, 'cust-typo', { name: 'Rajesh Sharma', phone: '+91 9876543211' });
+
+    const fixed = await getCustomerById(null, 'cust-typo');
+    assert.equal(fixed.name, 'Rajesh Sharma');
+    assert.equal(fixed.phone, '+91 9876543211');
+
+    // Reassign session customer
+    await updateSession(null, 'sess-1', { customer_id: 'cust-typo' });
+    const sessions = await getAllSessions();
+    const sess1 = sessions.find((s) => s.id === 'sess-1');
+    assert.equal(sess1.customer_id, 'cust-typo');
+  });
+
+  it('records group split session with individual player shares cleanly', async () => {
+    const updateSession = handlers.get('db:sessions:update');
+    const getAllSessions = handlers.get('db:sessions:getAll');
+
+    const shares = [
+      { id: 'sh-1', customer_name: 'Rahul', amount: 150, payment_mode: 'cash' },
+      { id: 'sh-2', customer_name: 'Amit', amount: 150, payment_mode: 'upi' },
+    ];
+
+    await updateSession(null, 'sess-1', {
+      payment_mode: 'group_split',
+      total_amount: 300,
+      cash_amount: 150,
+      upi_amount: 150,
+      group_shares: shares,
+    });
+
+    const sessions = await getAllSessions();
+    const sess1 = sessions.find((s) => s.id === 'sess-1');
+    assert.equal(sess1.payment_mode, 'group_split');
+    assert.equal(sess1.group_shares.length, 2);
+    assert.equal(sess1.group_shares[0].amount, 150);
+  });
+
   it('creates a valid WAL-backed SQLite auto-backup on startup', async () => {
     // Allow db.backup promise to finish
     await new Promise((r) => setTimeout(r, 300));

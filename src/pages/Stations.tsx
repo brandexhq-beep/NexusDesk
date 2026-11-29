@@ -6,16 +6,18 @@ import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EditStationModal } from '../components/EditStationModal';
 import { AddStationModal } from '../components/AddStationModal';
+import { RenameStationModal } from '../components/RenameStationModal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { StationHistoryModal } from '../components/StationHistoryModal';
 import { PricingChartModal } from '../components/PricingChartModal';
 import { Button } from '@/components/ui/button';
-import { Plus, Trash2, Gamepad2, History, BarChart3, CheckSquare, Square, Layers } from 'lucide-react';
+import { Plus, Trash2, Gamepad2, History, BarChart3, CheckSquare, Square, Layers, Pencil } from 'lucide-react';
 
 export function Stations() {
   const [stations, setStations] = useState<Station[]>([]);
   const [games, setGames] = useState<Game[]>([]);
   const [editingStation, setEditingStation] = useState<Station | null>(null);
+  const [renamingStation, setRenamingStation] = useState<Station | null>(null);
   const [historyStation, setHistoryStation] = useState<Station | null>(null);
   const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -246,6 +248,14 @@ export function Stations() {
                               className="w-4 h-4 rounded border-white/20 accent-indigo-500 cursor-pointer"
                             />
                             <CardTitle className="text-xl font-bold tracking-tight">{s.name}</CardTitle>
+                            <button
+                              type="button"
+                              onClick={() => setRenamingStation(s)}
+                              className="text-muted-foreground hover:text-indigo-400 p-0.5 rounded transition-colors"
+                              title="Rename Station"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                           <div className="flex items-center gap-2 mt-0.5">
                             <p className="text-xs text-muted-foreground uppercase tracking-widest">{s.type.replace('_', ' ')}</p>
@@ -314,14 +324,17 @@ export function Stations() {
                       ) : null}
                     </CardContent>
 
-                    <div className="px-4 pb-3 pt-1 flex gap-1.5">
-                      <button onClick={() => setHistoryStation(s)} className="flex-1 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 text-xs py-1.5 rounded-md transition-colors border border-indigo-500/20 flex items-center justify-center gap-1">
+                    <div className="px-4 pb-3 pt-1 grid grid-cols-4 gap-1.5">
+                      <button onClick={() => setRenamingStation(s)} className="bg-white/5 hover:bg-white/10 text-xs py-1.5 rounded-md text-foreground transition-colors border border-white/5 hover:border-white/10 flex items-center justify-center gap-1">
+                        <Pencil className="w-3 h-3 text-indigo-400" /> Rename
+                      </button>
+                      <button onClick={() => setEditingStation(s)} className="bg-white/5 hover:bg-white/10 text-xs py-1.5 rounded-md text-foreground transition-colors border border-white/5 hover:border-white/10 flex items-center justify-center">
+                        Pricing
+                      </button>
+                      <button onClick={() => setHistoryStation(s)} className="bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 text-xs py-1.5 rounded-md transition-colors border border-indigo-500/20 flex items-center justify-center gap-1">
                         <History className="w-3 h-3" /> History
                       </button>
-                      <button onClick={() => setEditingStation(s)} className="flex-1 bg-white/5 hover:bg-white/10 text-xs py-1.5 rounded-md text-foreground transition-colors border border-white/5 hover:border-white/10">
-                        Edit Rate
-                      </button>
-                      <button onClick={() => toggleMaintenance(s)} disabled={isOccupied} className={`flex-1 text-xs py-1.5 rounded-md text-foreground transition-colors border ${isMaintenance ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-500/20 text-cyan-400' : 'bg-white/5 hover:bg-white/10 border-white/5 hover:border-white/10'}`}>
+                      <button onClick={() => toggleMaintenance(s)} disabled={isOccupied} className={`text-xs py-1.5 rounded-md text-foreground transition-colors border ${isMaintenance ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-500/20 text-cyan-400' : 'bg-white/5 hover:bg-white/10 border-white/5 hover:border-white/10'}`}>
                         {isMaintenance ? 'Enable' : 'Maint.'}
                       </button>
                     </div>
@@ -346,6 +359,12 @@ export function Stations() {
         station={editingStation} 
         onClose={() => setEditingStation(null)} 
         onUpdate={loadStations} 
+      />
+      <RenameStationModal
+        station={renamingStation}
+        open={!!renamingStation}
+        onClose={() => setRenamingStation(null)}
+        onRenamed={loadStations}
       />
       <AddStationModal 
         isOpen={isAddModalOpen} 

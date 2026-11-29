@@ -6,7 +6,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AddGameModal } from '../components/AddGameModal';
-import { Trash2, Plus, Search, Gamepad2, Laptop } from 'lucide-react';
+import { EditGameModal } from '../components/EditGameModal';
+import { Trash2, Plus, Search, Gamepad2, Laptop, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 export function Games() {
@@ -17,6 +18,7 @@ export function Games() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [editingStationGame, setEditingStationGame] = useState<Game | null>(null);
+  const [editingGame, setEditingGame] = useState<Game | null>(null);
 
   useEffect(() => {
     loadData();
@@ -197,6 +199,7 @@ export function Games() {
               <TableRow className="border-border hover:bg-transparent">
                 <TableHead className="text-muted-foreground pl-6">Name</TableHead>
                 <TableHead className="text-muted-foreground">Category</TableHead>
+                <TableHead className="text-muted-foreground">Pricing</TableHead>
                 <TableHead className="text-muted-foreground">Installed On Stations</TableHead>
                 <TableHead className="text-muted-foreground text-center">Total Copies</TableHead>
                 <TableHead className="text-muted-foreground text-center">Available</TableHead>
@@ -207,7 +210,7 @@ export function Games() {
             <TableBody>
               {filteredGames.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-muted-foreground py-10">
+                  <TableCell colSpan={8} className="text-center text-muted-foreground py-10">
                     No games matching the current criteria.
                   </TableCell>
                 </TableRow>
@@ -236,6 +239,24 @@ export function Games() {
                           {game.category}
                         </span>
                       ) : '-'}
+                    </TableCell>
+
+                    {/* Pricing */}
+                    <TableCell>
+                      {game.has_custom_pricing && game.custom_hourly_rate ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[11px] font-bold text-amber-300 font-mono bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded w-fit">
+                            ₹{game.custom_hourly_rate}/hr
+                          </span>
+                          {game.custom_rate_30min ? (
+                            <span className="text-[10px] text-amber-400/80 font-mono">
+                              ₹{game.custom_rate_30min} for 30m
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground/70">Station Default</span>
+                      )}
                     </TableCell>
 
                     {/* Installed On Stations */}
@@ -294,15 +315,26 @@ export function Games() {
                     </TableCell>
 
                     <TableCell className="text-right pr-6">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleDeleteGame(game)}
-                        className="h-8 w-8 text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors"
-                        title="Delete Game"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setEditingGame(game)}
+                          className="h-8 w-8 text-muted-foreground hover:text-indigo-400 hover:bg-indigo-500/10 transition-colors"
+                          title="Edit Game & Pricing"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleDeleteGame(game)}
+                          className="h-8 w-8 text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                          title="Delete Game"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -364,6 +396,13 @@ export function Games() {
         open={isAddOpen} 
         onClose={() => setIsAddOpen(false)} 
         onAdd={loadData} 
+      />
+
+      <EditGameModal
+        game={editingGame}
+        open={!!editingGame}
+        onClose={() => setEditingGame(null)}
+        onUpdate={loadData}
       />
     </div>
   );

@@ -233,3 +233,39 @@ export const generateInvoiceText = (
 
   return lines.join('\n');
 };
+
+export const generateGroupSplitInvoiceText = (
+  station: Station,
+  settings: AppSettings,
+  share: import('../types').GroupPayerShare,
+  totalBill: number,
+  totalPlayers: number,
+  pointsEarned: number = 0
+): string => {
+  const cafeName = settings.cafe_name || 'Sara Gaming Zone';
+  const currencyStr = settings.currency_symbol || '₹';
+  const googleReviewLink = settings.google_review_url || '';
+
+  const lines: string[] = [];
+  lines.push(`🎮 *${cafeName} - Group Session Receipt*`);
+  lines.push(`─────────────────────────────`);
+  lines.push(`👤 *Player:* ${share.customer_name}`);
+  lines.push(`🕹️ *Station:* ${station.name} (${totalPlayers} Players Group Tab)`);
+  lines.push(`💰 *Total Station Bill:* ${currencyStr}${totalBill.toFixed(2)}`);
+  lines.push(`─────────────────────────────`);
+  lines.push(`💳 *YOUR SPLIT SHARE:*`);
+  lines.push(`• Amount Paid: *${currencyStr}${share.amount.toFixed(2)}*`);
+  lines.push(`• Payment Mode: *${share.payment_mode.toUpperCase()}*`);
+
+  if (pointsEarned > 0 && settings.loyalty_enabled !== false) {
+    lines.push(`⭐ *Loyalty Points Earned:* +${pointsEarned} pts`);
+  }
+
+  lines.push(`─────────────────────────────`);
+  lines.push(settings.invoice_footer_msg || 'Thank you for gaming with us!');
+  if (googleReviewLink) {
+    lines.push(`\n🌟 *Leave us a review:* ${googleReviewLink}`);
+  }
+
+  return lines.join('\n');
+};

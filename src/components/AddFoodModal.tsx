@@ -26,8 +26,8 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
         setItems(data.filter(i => i.active && i.category !== 'combo' && i.category !== 'package'));
       });
       // Initialize cart from session
-      setCart([...session.orders]);
-      setOriginalCart([...session.orders]);
+      setCart([...(session.orders || [])]);
+      setOriginalCart([...(session.orders || [])]);
       setSearchQuery('');
     } else {
       setCart([]);

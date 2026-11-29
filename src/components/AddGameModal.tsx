@@ -17,6 +17,9 @@ export function AddGameModal({ open, onClose, onAdd }: AddGameModalProps) {
   const [copies, setCopies] = useState('1');
   const [category, setCategory] = useState('');
   const [active, setActive] = useState(true);
+  const [hasCustomPricing, setHasCustomPricing] = useState(false);
+  const [customHourlyRate, setCustomHourlyRate] = useState('300');
+  const [customRate30min, setCustomRate30min] = useState('200');
   const [loading, setLoading] = useState(false);
   const [stations, setStations] = useState<Station[]>([]);
   const [selectedStationIds, setSelectedStationIds] = useState<string[]>([]);
@@ -32,9 +35,12 @@ export function AddGameModal({ open, onClose, onAdd }: AddGameModalProps) {
     setLoading(true);
     try {
       const payload: any = {
-        name,
-        total_copies: parseInt(copies, 10),
-        active
+        name: name.trim(),
+        total_copies: parseInt(copies, 10) || 1,
+        active,
+        has_custom_pricing: hasCustomPricing,
+        custom_hourly_rate: hasCustomPricing ? (parseFloat(customHourlyRate) || 0) : undefined,
+        custom_rate_30min: hasCustomPricing ? (parseFloat(customRate30min) || 0) : undefined
       };
       if (category.trim()) {
         payload.category = category.trim();
@@ -132,6 +138,54 @@ export function AddGameModal({ open, onClose, onAdd }: AddGameModalProps) {
                 </label>
               ))}
             </div>
+          </div>
+
+          {/* Custom Game-Specific Pricing (Optional) */}
+          <div className="p-3 border border-amber-500/30 rounded-lg bg-amber-950/10 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label className="text-sm font-semibold text-amber-300 cursor-pointer" htmlFor="custom-pricing-toggle">
+                  Custom Game Pricing (Optional)
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Charge premium rates for hyped titles (e.g. GTA 6). Overrides station base rate.
+                </p>
+              </div>
+              <input 
+                id="custom-pricing-toggle"
+                type="checkbox" 
+                checked={hasCustomPricing} 
+                onChange={(e) => setHasCustomPricing(e.target.checked)}
+                className="w-4 h-4 accent-amber-500 bg-background border-border rounded cursor-pointer"
+              />
+            </div>
+
+            {hasCustomPricing && (
+              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-amber-500/20">
+                <div className="space-y-1">
+                  <Label className="text-xs text-amber-200">1 Hour Rate (₹)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    placeholder="300"
+                    value={customHourlyRate}
+                    onChange={(e) => setCustomHourlyRate(e.target.value)}
+                    className="h-8 text-xs bg-background border-amber-500/30"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-amber-200">30-Min Rate (₹)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    placeholder="200"
+                    value={customRate30min}
+                    onChange={(e) => setCustomRate30min(e.target.value)}
+                    className="h-8 text-xs bg-background border-amber-500/30"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between p-3 border border-border rounded-lg bg-background/50">

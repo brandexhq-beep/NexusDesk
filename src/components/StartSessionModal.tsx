@@ -9,6 +9,7 @@ import type { Station, Customer, MenuItem, Game } from '../types';
 import { calculateDynamicCost } from '../lib/pricing';
 import { fuzzySearch } from '../lib/search';
 import { isValidIndianPhone, formatIndianPhone } from '../lib/utils';
+import { getCanonicalPhoneKey, normalizePhoneDisplay } from '../lib/phone';
 import { toast } from 'sonner';
 
 interface StartSessionModalProps {
@@ -105,25 +106,63 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
 
       const selectedCombo = combos.find(c => c.id === selectedComboId);
       const assignedCat = categories.find(c => c.id === station.pricing_category_id);
-      const pricing_snapshot: import('../types').PricingSnapshot | undefined = assignedCat ? {
-        category_id: assignedCat.id,
-        category_name: assignedCat.name,
-        durations: assignedCat.durations,
-        player_counts: assignedCat.player_counts,
-        price_matrix: assignedCat.price_matrix,
-        hourly_rate: assignedCat.hourly_rate,
-      } : (station.player_rates ? {
-        durations: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
-        player_counts: [1, 2, 3, 4],
-        price_matrix: { 60: station.player_rates },
-        hourly_rate: station.hourly_rate,
-      } : undefined);
+
+      // Check if selected game has custom pricing
+      const selectedGameObj = games.find(g => selectedGameIds.includes(g.game.id))?.game;
+      const hasCustomGamePrice = Boolean(selectedGameObj?.has_custom_pricing && selectedGameObj.custom_hourly_rate);
+
+      let pricing_snapshot: import('../types').PricingSnapshot | undefined;
+
+      if (hasCustomGamePrice && selectedGameObj) {
+        const customHourly = selectedGameObj.custom_hourly_rate || station.hourly_rate;
+        const custom30Min = selectedGameObj.custom_rate_30min || Math.round(customHourly * 0.6);
+
+        const customMatrix: Record<number, Record<number, number>> = {
+          5:  { 1: Math.round(customHourly * (5/60)), 2: Math.round(customHourly * (5/60) * 1.4), 3: Math.round(customHourly * (5/60) * 1.8), 4: Math.round(customHourly * (5/60) * 2.2) },
+          10: { 1: Math.round(customHourly * (10/60)), 2: Math.round(customHourly * (10/60) * 1.4), 3: Math.round(customHourly * (10/60) * 1.8), 4: Math.round(customHourly * (10/60) * 2.2) },
+          15: { 1: Math.round(customHourly * (15/60)), 2: Math.round(customHourly * (15/60) * 1.4), 3: Math.round(customHourly * (15/60) * 1.8), 4: Math.round(customHourly * (15/60) * 2.2) },
+          20: { 1: Math.round(customHourly * (20/60)), 2: Math.round(customHourly * (20/60) * 1.4), 3: Math.round(customHourly * (20/60) * 1.8), 4: Math.round(customHourly * (20/60) * 2.2) },
+          25: { 1: Math.round(customHourly * (25/60)), 2: Math.round(customHourly * (25/60) * 1.4), 3: Math.round(customHourly * (25/60) * 1.8), 4: Math.round(customHourly * (25/60) * 2.2) },
+          30: { 1: custom30Min, 2: Math.round(custom30Min * 1.4), 3: Math.round(custom30Min * 1.8), 4: Math.round(custom30Min * 2.2) },
+          35: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (5/30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (5/30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (5/30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (5/30)) * 2.2) },
+          40: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (10/30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (10/30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (10/30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (10/30)) * 2.2) },
+          45: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (15/30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (15/30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (15/30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (15/30)) * 2.2) },
+          50: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (20/30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (20/30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (20/30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (20/30)) * 2.2) },
+          55: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (25/30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (25/30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (25/30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (25/30)) * 2.2) },
+          60: { 1: customHourly, 2: Math.round(customHourly * 1.4), 3: Math.round(customHourly * 1.8), 4: Math.round(customHourly * 2.2) },
+        };
+
+        pricing_snapshot = {
+          category_id: `game-${selectedGameObj.id}`,
+          category_name: `${selectedGameObj.name} Special Rate`,
+          durations: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
+          player_counts: [1, 2, 3, 4],
+          price_matrix: customMatrix,
+          hourly_rate: customHourly,
+          rate_30min: custom30Min,
+        };
+      } else if (assignedCat) {
+        pricing_snapshot = {
+          category_id: assignedCat.id,
+          category_name: assignedCat.name,
+          durations: assignedCat.durations,
+          player_counts: assignedCat.player_counts,
+          price_matrix: assignedCat.price_matrix,
+          hourly_rate: assignedCat.hourly_rate,
+        };
+      } else if (station.player_rates) {
+        pricing_snapshot = {
+          durations: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
+          player_counts: [1, 2, 3, 4],
+          price_matrix: { 60: station.player_rates },
+          hourly_rate: station.hourly_rate,
+        };
+      }
       
       const prepaidDuration = isPrepaid ? (parseInt(prepaidHours) || 0) * 60 + (parseInt(prepaidMinutes) || 0) : null;
       let baseAmount = selectedCombo ? selectedCombo.price : 0;
       if (!selectedCombo && prepaidDuration) {
-        const assignedCat = categories.find(c => c.id === station.pricing_category_id);
-        const { cost } = calculateDynamicCost(0, prepaidDuration * 60000, station, [], 0, numPlayers, assignedCat);
+        const { cost } = calculateDynamicCost(0, prepaidDuration * 60000, station, [], 0, numPlayers, pricing_snapshot || assignedCat);
         baseAmount = cost;
       }
       
@@ -183,20 +222,44 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
   const [newCustPhone, setNewCustPhone] = useState('');
   const [addingCustomerLoading, setAddingCustomerLoading] = useState(false);
 
+  const matchingQuickAddCustomer = useMemo(() => {
+    const digits = newCustPhone.replace(/\D/g, '');
+    if (digits.length < 10) return null;
+    const key = getCanonicalPhoneKey(newCustPhone);
+    return customers.find(c => getCanonicalPhoneKey(c.phone) === key) || null;
+  }, [newCustPhone, customers]);
+
   const handleQuickAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustName.trim()) {
       toast.error('Please enter customer full name');
       return;
     }
-    if (newCustPhone.trim() && !isValidIndianPhone(newCustPhone)) {
+    const trimmedPhone = newCustPhone.trim();
+    if (trimmedPhone && !isValidIndianPhone(trimmedPhone)) {
       toast.error('Invalid phone number! Must be a 10-digit Indian mobile number starting with 6-9');
       return;
     }
 
     setAddingCustomerLoading(true);
     try {
-      const formattedPhone = newCustPhone.trim() ? formatIndianPhone(newCustPhone) : '';
+      const formattedPhone = trimmedPhone ? formatIndianPhone(trimmedPhone) : '';
+
+      // Check if customer already exists
+      if (formattedPhone) {
+        const newKey = getCanonicalPhoneKey(formattedPhone);
+        const existing = customers.find(c => getCanonicalPhoneKey(c.phone) === newKey);
+        if (existing) {
+          toast.info(`Customer "${existing.name}" already exists with this phone. Selected existing profile.`);
+          setSelectedCustomerId(existing.id);
+          setIsCreatingCustomer(false);
+          setNewCustName('');
+          setNewCustPhone('');
+          setAddingCustomerLoading(false);
+          return;
+        }
+      }
+
       const newCust = await db.customers.add({
         name: newCustName.trim(),
         phone: formattedPhone,
@@ -276,12 +339,19 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
                         placeholder="e.g. 9876543210"
                         value={newCustPhone}
                         onChange={(e) => setNewCustPhone(e.target.value)}
-                        className="h-8 text-xs border-white/10 bg-black/40"
+                        className={`h-8 text-xs border-white/10 bg-black/40 ${matchingQuickAddCustomer ? 'border-amber-500/50 text-amber-300' : ''}`}
                       />
                     </div>
                   </div>
+
+                  {matchingQuickAddCustomer && (
+                    <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
+                      ℹ️ Existing customer <strong className="text-white">{matchingQuickAddCustomer.name}</strong> ({normalizePhoneDisplay(matchingQuickAddCustomer.phone)}) found. Saving will attach their profile!
+                    </div>
+                  )}
+
                   <Button type="submit" disabled={addingCustomerLoading} size="sm" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs h-8">
-                    {addingCustomerLoading ? 'Saving...' : 'Save & Select Customer'}
+                    {addingCustomerLoading ? 'Saving...' : matchingQuickAddCustomer ? `Attach Existing Profile (${matchingQuickAddCustomer.name})` : 'Save & Select Customer'}
                   </Button>
                 </form>
               )}
@@ -454,11 +524,18 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
                         <span className={isSelected ? 'text-indigo-200' : 'text-zinc-400'}>
                           {isSelected ? 'Selected' : (isAvailable ? 'Available' : 'In Use')}
                         </span>
-                        {g.game.category && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 uppercase tracking-wider font-mono opacity-70">
-                            {g.game.category.toLowerCase().includes('multi') ? 'MP' : 'SP'}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1">
+                          {g.game.has_custom_pricing && g.game.custom_hourly_rate ? (
+                            <span className="text-[9px] px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-bold">
+                              ₹{g.game.custom_hourly_rate}/h
+                            </span>
+                          ) : null}
+                          {g.game.category && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 uppercase tracking-wider font-mono opacity-70">
+                              {g.game.category.toLowerCase().includes('multi') ? 'MP' : 'SP'}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </button>
                   );
@@ -469,6 +546,22 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
                 No games installed on this station. You can configure installed games under Station Settings.
               </div>
             )}
+
+            {/* Custom Game Pricing Banner */}
+            {(() => {
+              const customGame = games.find(g => selectedGameIds.includes(g.game.id) && g.game.has_custom_pricing)?.game;
+              if (!customGame) return null;
+              return (
+                <div className="p-2.5 rounded-lg border border-amber-500/40 bg-amber-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                  <span className="font-semibold text-amber-300 flex items-center gap-1.5">
+                    ⚡ Premium Game Pricing: {customGame.name}
+                  </span>
+                  <span className="font-mono font-bold text-amber-200">
+                    ₹{customGame.custom_hourly_rate}/hr {customGame.custom_rate_30min ? `(₹${customGame.custom_rate_30min} / 30m)` : ''}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
         </div>
         )}

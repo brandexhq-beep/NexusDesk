@@ -92,6 +92,7 @@ function runSaraGamingSeed() {
     { seed_id: 'game-a-way-out',                   name: 'A Way Out',                    category: 'MULTIPLAYER',  total_copies: 1, active: true },
     { seed_id: 'game-motogp',                      name: 'MotoGP',                       category: 'MULTIPLAYER',  total_copies: 1, active: true },
     { seed_id: 'game-gta-5',                       name: 'GTA 5',                        category: 'SINGLE PLAYER',total_copies: 3, active: true },
+    { seed_id: 'game-gta-6',                       name: 'GTA 6',                        category: 'ACTION / ADVENTURE',total_copies: 2, active: true, has_custom_pricing: true, custom_hourly_rate: 300, custom_rate_30min: 200 },
     { seed_id: 'game-ghost-of-yotei',              name: 'Ghost of Yōtei',               category: 'SINGLE PLAYER',total_copies: 2, active: true },
     { seed_id: 'game-uncharted',                   name: 'Uncharted',                    category: 'SINGLE PLAYER',total_copies: 1, active: true },
     { seed_id: 'game-god-of-war-ragnarok',         name: 'God of War',                   category: 'SINGLE PLAYER',total_copies: 2, active: true },
@@ -106,21 +107,37 @@ function runSaraGamingSeed() {
   const existingMenu  = jsonStore.getAll('menu');
   let existingGames   = jsonStore.getAll('games');
 
-  const menuSeedIds  = new Set(existingMenu.map(m => m.seed_id).filter(Boolean));
+  // Load persistent applied seeds history to prevent zombie reappearance of deleted items
+  const appliedRow = db.prepare('SELECT value FROM settings WHERE key = ?').get('applied_seed_ids');
+  let appliedSeedIds = appliedRow ? JSON.parse(appliedRow.value) : null;
+  const isFirstRun = !appliedSeedIds;
+
+  if (isFirstRun) {
+    appliedSeedIds = [];
+    existingMenu.forEach(m => m.seed_id && appliedSeedIds.push(m.seed_id));
+    existingGames.forEach(g => g.seed_id && appliedSeedIds.push(g.seed_id));
+  }
+
+  const appliedSet = new Set(appliedSeedIds);
+
   for (const item of seedMenu) {
-    if (!menuSeedIds.has(item.seed_id)) {
+    if (!appliedSet.has(item.seed_id)) {
       item.id = crypto.randomUUID();
       jsonStore.add('menu', item);
+      appliedSet.add(item.seed_id);
     }
   }
 
-  const gameSeedIds = new Set(existingGames.map(g => g.seed_id).filter(Boolean));
   for (const game of seedGames) {
-    if (!gameSeedIds.has(game.seed_id)) {
+    if (!appliedSet.has(game.seed_id)) {
       game.id = crypto.randomUUID();
       jsonStore.add('games', game);
+      appliedSet.add(game.seed_id);
     }
   }
+
+  // Persist applied seeds record
+  db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('applied_seed_ids', JSON.stringify([...appliedSet]));
 
   // Refresh existingGames after adding
   existingGames = jsonStore.getAll('games');
