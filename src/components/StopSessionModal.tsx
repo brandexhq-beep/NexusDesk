@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { db, whatsapp } from '../services/db';
 import type { Station, Session, Customer, PricingRule, AppSettings, PaymentMode, GroupPayerShare, SessionOrder } from '../types';
-import { calculateDynamicCost } from '../lib/pricing';
+import { calculateSessionGameCost } from '../lib/pricing';
 import { generateInvoiceText, generateGroupSplitInvoiceText } from '../lib/invoice';
 import { Banknote, QrCode, Wallet, Split, Sparkles, Pencil, Users, Trash2, Utensils } from 'lucide-react';
 import { EditSessionCustomerModal } from './EditSessionCustomerModal';
@@ -164,7 +164,6 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
 
       const totalElapsedMs = Math.max(0, freezeTime - Number(session.start_time));
       const effectivePlayedMs = Math.max(0, totalElapsedMs - totalPausedMs);
-      const effectiveEndTime = Number(session.start_time) + effectivePlayedMs;
 
       if (session.combo_id) {
         calculatedGameCost = session.base_amount || 0;
@@ -173,9 +172,9 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         const prepaidMinutes = session.prepaid_duration_mins || 0;
         const totalFreeMinutes = customerFreeMinutes + prepaidMinutes;
         
-        const res = calculateDynamicCost(Number(session.start_time), effectiveEndTime, station, rules, totalFreeMinutes, session.num_players, session.pricing_snapshot);
-        calculatedGameCost = (session.base_amount || 0) + res.cost;
-        usedMins = Math.max(0, Math.min(customerFreeMinutes, res.minutesUsed - prepaidMinutes));
+        const res = calculateSessionGameCost(session, station, rules, freezeTime, totalPausedMs, totalFreeMinutes);
+        calculatedGameCost = res.cost;
+        usedMins = Math.max(0, Math.min(customerFreeMinutes, res.totalMinutesUsed - prepaidMinutes));
       }
 
       const extMins = session.extended_minutes || 0;

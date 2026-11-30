@@ -1,14 +1,14 @@
 import { useEffect, useState, useMemo } from 'react';
 import { db } from '../services/db';
-import type { Station, Session, Game, PricingCategory } from '../types';
-import { buildSessionPricingSnapshot } from '../lib/pricing';
+import type { Station, Session, Game, PricingCategory, PricingRule, Customer } from '../types';
+import { buildSessionPricingSnapshot, bankSessionRateSegment } from '../lib/pricing';
 import { fuzzySearch } from '../lib/search';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowRightLeft, Users, Gamepad2, Search, Check, Sparkles } from 'lucide-react';
+import { ArrowRightLeft, Users, Gamepad2, Search, Check, Sparkles, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface TransferSessionModalProps {
@@ -33,10 +33,13 @@ export function TransferSessionModal({
   const [showAllGames, setShowAllGames] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [categories, setCategories] = useState<PricingCategory[]>([]);
+  const [rules, setRules] = useState<PricingRule[]>([]);
   const [allGames, setAllGames] = useState<Game[]>([]);
+  const [customer, setCustomer] = useState<Customer | null>(null);
 
   useEffect(() => {
     db.pricingCategories.getAll().then(setCategories).catch(() => {});
+    db.pricingRules.getAll().then(setRules).catch(() => {});
     db.games.getAll().then(list => setAllGames(list.filter(g => g.active))).catch(() => {});
   }, []);
 
@@ -47,6 +50,11 @@ export function TransferSessionModal({
       setTargetStationId('');
       setGameSearch('');
       setShowAllGames(false);
+      if (session.customer_id) {
+        db.customers.getById(session.customer_id).then(c => setCustomer(c || null)).catch(() => setCustomer(null));
+      } else {
+        setCustomer(null);
+      }
     }
   }, [session]);
 
@@ -60,7 +68,6 @@ export function TransferSessionModal({
     const installedIds = effectiveStation.installed_games || [];
     if (showAllGames || installedIds.length === 0) return allGames;
     const installed = allGames.filter(g => installedIds.includes(g.id));
-    // Always include currently selected games even if not in installed_games
     const selectedExtras = allGames.filter(g => selectedGameIds.includes(g.id) && !installedIds.includes(g.id));
     return [...selectedExtras, ...installed];
   }, [allGames, effectiveStation, showAllGames, selectedGameIds]);
@@ -87,6 +94,23 @@ export function TransferSessionModal({
 
   const selectedGameObjects = allGames.filter(g => selectedGameIds.includes(g.id));
   const customPricedSelected = selectedGameObjects.find(g => g.has_custom_pricing && g.custom_hourly_rate);
+  const updatedSnapshot = buildSessionPricingSnapshot(selectedGameObjects, effectiveStation, assignedCat);
+
+  const oldRate = session.pricing_snapshot?.hourly_rate ?? currentStation.hourly_rate;
+  const newRate = updatedSnapshot?.hourly_rate ?? effectiveStation.hourly_rate;
+  const oldCatId = session.pricing_snapshot?.category_id ?? currentStation.pricing_category_id;
+  const newCatId = updatedSnapshot?.category_id ?? effectiveStation.pricing_category_id;
+  const rateOrPlayersChanged =
+    !session.combo_id &&
+    (numPlayers !== (session.num_players || 1) ||
+      oldRate !== newRate ||
+      oldCatId !== newCatId ||
+      effectiveStation.id !== currentStation.id);
+
+  const totalFreeMinutes = (session.prepaid_duration_mins || 0) + (customer?.available_minutes || 0);
+  const previewBank = rateOrPlayersChanged
+    ? bankSessionRateSegment(session, currentStation, rules, totalFreeMinutes)
+    : null;
 
   const toggleGame = (gameId: string) => {
     setSelectedGameIds(prev =>
@@ -94,24 +118,42 @@ export function TransferSessionModal({
     );
   };
 
-  const buildUpdatedSnapshot = () => {
-    return buildSessionPricingSnapshot(selectedGameObjects, effectiveStation, assignedCat);
+  const buildUpdatePayload = (stationOverride?: string) => {
+    const payload: Partial<Session> = {
+      num_players: numPlayers,
+      game_ids: selectedGameIds,
+      pricing_snapshot: updatedSnapshot,
+    };
+
+    if (stationOverride) {
+      payload.station_id = stationOverride;
+    }
+
+    if (rateOrPlayersChanged) {
+      const banked = bankSessionRateSegment(session, currentStation, rules, totalFreeMinutes);
+      payload.base_amount = banked.base_amount;
+      payload.billing_segment_start = banked.billing_segment_start;
+      payload.billing_segment_paused_ms = banked.billing_segment_paused_ms;
+      payload.billing_free_mins_used = banked.billing_free_mins_used;
+    }
+
+    return payload;
   };
 
   const handleSaveSessionChanges = async () => {
     setLoading(true);
     try {
-      const updatedSnapshot = buildUpdatedSnapshot();
-      await db.sessions.update(session.id, {
-        num_players: numPlayers,
-        game_ids: selectedGameIds,
-        pricing_snapshot: updatedSnapshot,
-      });
+      const payload = buildUpdatePayload();
+      await db.sessions.update(session.id, payload);
 
       const gameSummary = selectedGameObjects.length > 0
         ? selectedGameObjects.map(g => g.name).join(', ')
         : 'No game tagged';
-      toast.success(`Updated: ${gameSummary} (${numPlayers}P)`);
+      toast.success(
+        rateOrPlayersChanged && payload.base_amount !== undefined
+          ? `Updated: ${gameSummary} (${numPlayers}P) • ₹${payload.base_amount.toFixed(0)} locked so far`
+          : `Updated: ${gameSummary} (${numPlayers}P)`
+      );
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -133,13 +175,8 @@ export function TransferSessionModal({
 
     setLoading(true);
     try {
-      const updatedSnapshot = buildUpdatedSnapshot();
-      await db.sessions.update(session.id, {
-        station_id: targetStationId,
-        num_players: numPlayers,
-        game_ids: selectedGameIds,
-        pricing_snapshot: updatedSnapshot,
-      });
+      const payload = buildUpdatePayload(targetStationId);
+      await db.sessions.update(session.id, payload);
 
       await db.stations.update(currentStation.id, { status: 'free' });
       await db.stations.update(targetStationId, { status: 'occupied' });
@@ -270,6 +307,15 @@ export function TransferSessionModal({
                 <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                 <span>
                   Custom rate active for <strong>{customPricedSelected.name}</strong>: ₹{customPricedSelected.custom_hourly_rate}/hr
+                </span>
+              </div>
+            )}
+
+            {rateOrPlayersChanged && previewBank && (
+              <div className="flex items-start gap-2 text-[11px] bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-2.5 py-2 rounded-lg">
+                <Lock className="w-3.5 h-3.5 shrink-0 text-emerald-400 mt-0.5" />
+                <span>
+                  <strong>Fair Rate Lock:</strong> ₹{previewBank.base_amount.toFixed(2)} accrued so far will stay locked at the previous rate; the new rate ({numPlayers}P • ₹{newRate}/hr) starts from right now.
                 </span>
               </div>
             )}

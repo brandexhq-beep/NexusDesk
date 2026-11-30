@@ -137,6 +137,9 @@ export interface Session {
   total_paused_ms?: number;
   checkout_paused?: boolean;
   group_shares?: GroupPayerShare[];
+  billing_segment_start?: number;
+  billing_segment_paused_ms?: number;
+  billing_free_mins_used?: number;
 }
 
 export type MenuCategory = 'snack' | 'drink' | 'combo' | 'package';

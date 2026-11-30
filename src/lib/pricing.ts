@@ -1,4 +1,4 @@
-﻿import type { PricingCategory, PricingRule, PricingSnapshot, Station, Game } from '../types';
+﻿import type { PricingCategory, PricingRule, PricingSnapshot, Station, Game, Session } from '../types';
 
 export const PS5_PRICING_MATRIX: Record<number, Record<number, number>> = {
   5: { 1: 16, 2: 23, 3: 32, 4: 37 },
@@ -274,4 +274,109 @@ export function buildSessionPricingSnapshot(
   }
 
   return undefined;
+}
+
+/**
+ * Calculate total game cost for an active/stopping session, honoring any prior
+ * banked segments (`base_amount`, `billing_segment_start`, `billing_segment_paused_ms`).
+ */
+export function calculateSessionGameCost(
+  session: Session,
+  station: Station,
+  rules: PricingRule[],
+  effectiveNowMs: number,
+  totalPausedMs: number,
+  totalFreeMinutes: number
+): {
+  cost: number;
+  segmentCost: number;
+  segmentMinutesUsed: number;
+  totalMinutesUsed: number;
+} {
+  if (session.combo_id) {
+    return {
+      cost: session.base_amount || 0,
+      segmentCost: 0,
+      segmentMinutesUsed: 0,
+      totalMinutesUsed: session.billing_free_mins_used || 0,
+    };
+  }
+
+  const segStart = session.billing_segment_start ?? Number(session.start_time);
+  const segPausedBaseline = session.billing_segment_paused_ms ?? 0;
+  const segPausedMs = Math.max(0, totalPausedMs - segPausedBaseline);
+  const effectiveSegPlayedMs = Math.max(0, effectiveNowMs - segStart - segPausedMs);
+  const effectiveSegEndTime = segStart + effectiveSegPlayedMs;
+
+  const priorFreeUsed = session.billing_free_mins_used || 0;
+  const remainingFreeMins = Math.max(0, totalFreeMinutes - priorFreeUsed);
+
+  // Grace period applies only to the initial segment from start_time
+  const effectiveStation = session.billing_segment_start
+    ? { ...station, grace_period_minutes: 0 }
+    : station;
+
+  const res = calculateDynamicCost(
+    segStart,
+    effectiveSegEndTime,
+    effectiveStation,
+    rules,
+    remainingFreeMins,
+    session.num_players,
+    session.pricing_snapshot
+  );
+
+  return {
+    cost: (session.base_amount || 0) + res.cost,
+    segmentCost: res.cost,
+    segmentMinutesUsed: res.minutesUsed,
+    totalMinutesUsed: priorFreeUsed + res.minutesUsed,
+  };
+}
+
+/**
+ * Freeze and bank the current rate segment's accrued cost before switching game,
+ * player count, or station mid-session so earlier playtime is billed at the old rate.
+ */
+export function bankSessionRateSegment(
+  session: Session,
+  currentStation: Station,
+  rules: PricingRule[],
+  totalFreeMinutes: number,
+  switchNowMs: number = Date.now()
+): {
+  base_amount: number;
+  billing_segment_start: number;
+  billing_segment_paused_ms: number;
+  billing_free_mins_used: number;
+  bankedSegmentCost: number;
+} {
+  if (session.combo_id) {
+    return {
+      base_amount: session.base_amount || 0,
+      billing_segment_start: session.billing_segment_start ?? Number(session.start_time),
+      billing_segment_paused_ms: session.billing_segment_paused_ms ?? 0,
+      billing_free_mins_used: session.billing_free_mins_used || 0,
+      bankedSegmentCost: 0,
+    };
+  }
+
+  const effectiveNow = session.is_paused && session.paused_at ? session.paused_at : switchNowMs;
+  const totalPausedMs = session.total_paused_ms || 0;
+  const calc = calculateSessionGameCost(
+    session,
+    currentStation,
+    rules,
+    effectiveNow,
+    totalPausedMs,
+    totalFreeMinutes
+  );
+
+  return {
+    base_amount: Math.round(calc.cost * 100) / 100,
+    billing_segment_start: effectiveNow,
+    billing_segment_paused_ms: totalPausedMs,
+    billing_free_mins_used: calc.totalMinutesUsed,
+    bankedSegmentCost: Math.round(calc.segmentCost * 100) / 100,
+  };
 }

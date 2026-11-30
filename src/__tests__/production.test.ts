@@ -1,6 +1,6 @@
 ﻿import assert from 'node:assert';
-import { calculateDynamicCost, buildSessionPricingSnapshot } from '../lib/pricing.ts';
-import type { Station, PricingCategory, PricingSnapshot, Game } from '../types/index.ts';
+import { calculateDynamicCost, buildSessionPricingSnapshot, calculateSessionGameCost, bankSessionRateSegment } from '../lib/pricing.ts';
+import type { Station, PricingCategory, PricingSnapshot, Game, Session } from '../types/index.ts';
 
 console.log('--- Running NexusDesk Production Regression Tests ---');
 
@@ -258,5 +258,48 @@ assert.strictEqual(snapCustom?.hourly_rate, 300, 'Switching to GTA 6 should use 
 assert.strictEqual(snapCustom?.rate_30min, 200, 'Switching to GTA 6 should use custom ₹200 30-min rate');
 
 console.log('✅ Test 7 Passed: Mid-Session Game Switch Pricing Snapshot Verification');
+
+// Test 8: Fair Mid-Session Rate Locking (Bank old segment + start new rate from switch time)
+const t0 = 1_700_000_000_000;
+const switchAt = t0 + 30 * 60000; // 30 mins into session
+const endAt = t0 + 60 * 60000;    // 60 mins total
+
+const midSession: Session = {
+  id: 'sess-rate-lock',
+  station_id: 'st-1',
+  customer_id: null,
+  start_time: t0,
+  end_time: null,
+  orders: [],
+  base_amount: 0,
+  overtime_amount: 0,
+  food_amount: 0,
+  total_amount: 0,
+  payment_mode: null,
+  status: 'active',
+  prepaid_duration_mins: 0,
+  combo_id: null,
+  num_players: 1,
+  pricing_snapshot: ps5Category, // ₹100 for 30m, ₹200 for 60m
+};
+
+// Bank first 30m at PS5 1P rate (₹100)
+const banked = bankSessionRateSegment(midSession, mockStation, [], 0, switchAt);
+assert.strictEqual(banked.base_amount, 100, 'First 30 mins on 1P PS5 should lock ₹100');
+
+// Switch to GTA 6 (₹200 for 30m, ₹300 for 60m) for the next 30 mins
+const switchedSession: Session = {
+  ...midSession,
+  base_amount: banked.base_amount,
+  billing_segment_start: banked.billing_segment_start,
+  billing_segment_paused_ms: banked.billing_segment_paused_ms,
+  billing_free_mins_used: banked.billing_free_mins_used,
+  pricing_snapshot: snapCustom,
+};
+
+const finalCalc = calculateSessionGameCost(switchedSession, mockStation, [], endAt, 0, 0);
+assert.strictEqual(finalCalc.cost, 300, '30m @ PS5 (₹100) + 30m @ GTA 6 (₹200) must equal ₹300');
+
+console.log('✅ Test 8 Passed: Fair Mid-Session Rate Locking Verification');
 
 console.log('\n--- ALL REGRESSION TESTS PASSED SUCCESSFULLY ---');

@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { db, whatsapp } from '../services/db';
 import type { Station, Session, PricingRule, Customer, Game } from '../types';
-import { calculateDynamicCost } from '../lib/pricing';
+import { calculateSessionGameCost } from '../lib/pricing';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Gamepad2, Play, Square, Plus, CalendarDays, Bell, Users, BarChart3, Search, Pause, Clock, CreditCard, Pencil, Utensils, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -574,17 +574,11 @@ function StationCard({
     const secs = Math.floor((diffMs % (1000 * 60)) / 1000);
     setElapsed(`${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`);
 
-    // Basic Cost calc
-    let tempCost = 0;
-    const effectiveEndTime = Number(activeSession.start_time) + diffMs;
-    if (activeSession.combo_id) {
-      tempCost = activeSession.base_amount || 0; 
-    } else {
-      const customerFreeMins = customer ? customer.available_minutes : 0;
-      const totalFreeMins = (activeSession.prepaid_duration_mins || 0) + customerFreeMins;
-      const res = calculateDynamicCost(Number(activeSession.start_time), effectiveEndTime, station, rules, totalFreeMins, activeSession.num_players, activeSession.pricing_snapshot);
-      tempCost = (activeSession.base_amount || 0) + res.cost;
-    }
+    // Basic Cost calc (honors any banked mid-session rate segments)
+    const customerFreeMins = customer ? customer.available_minutes : 0;
+    const totalFreeMins = (activeSession.prepaid_duration_mins || 0) + customerFreeMins;
+    const costRes = calculateSessionGameCost(activeSession, station, rules, effectiveNow, totalPaused, totalFreeMins);
+    let tempCost = costRes.cost;
     
     const extMins = activeSession.extended_minutes || 0;
     if (extMins > 0) {
