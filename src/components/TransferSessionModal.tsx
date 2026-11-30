@@ -135,6 +135,7 @@ export function TransferSessionModal({
       payload.billing_segment_start = banked.billing_segment_start;
       payload.billing_segment_paused_ms = banked.billing_segment_paused_ms;
       payload.billing_free_mins_used = banked.billing_free_mins_used;
+      payload.extended_minutes = banked.extended_minutes;
     }
 
     return payload;

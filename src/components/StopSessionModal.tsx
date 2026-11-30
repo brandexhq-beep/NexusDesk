@@ -8,7 +8,7 @@ import { db, whatsapp } from '../services/db';
 import type { Station, Session, Customer, PricingRule, AppSettings, PaymentMode, GroupPayerShare, SessionOrder } from '../types';
 import { calculateSessionGameCost } from '../lib/pricing';
 import { generateInvoiceText, generateGroupSplitInvoiceText } from '../lib/invoice';
-import { Banknote, QrCode, Wallet, Split, Sparkles, Pencil, Users, Trash2, Utensils } from 'lucide-react';
+import { Banknote, QrCode, Wallet, Split, Sparkles, Pencil, Users, Trash2, Utensils, Minus, Plus } from 'lucide-react';
 import { EditSessionCustomerModal } from './EditSessionCustomerModal';
 import { toast } from 'sonner';
 
@@ -49,21 +49,31 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
   const [groupShares, setGroupShares] = useState<GroupPayerShare[]>([]);
   const [currentOrders, setCurrentOrders] = useState<SessionOrder[]>(session?.orders || []);
 
-  const handleRemoveFoodItem = async (itemId: string) => {
-    if (!session) return;
-    const itemToRemove = currentOrders.find(o => o.item_id === itemId);
-    if (!itemToRemove) return;
+  const handleUpdateFoodQty = async (itemId: string, delta: number) => {
+    if (!session || delta === 0) return;
+    const targetItem = currentOrders.find(o => o.item_id === itemId);
+    if (!targetItem) return;
+
+    const newQty = targetItem.quantity + delta;
+    const actualDelta = newQty <= 0 ? -targetItem.quantity : delta;
 
     try {
-      // 1. Restore stock in menu if tracked
+      // 1. Check / update stock in menu if tracked
       const allMenuItems = await db.menu.getAll();
       const menuItem = allMenuItems.find(m => m.id === itemId);
       if (menuItem && menuItem.stock_quantity !== undefined) {
-        await db.menu.update(itemId, { stock_quantity: menuItem.stock_quantity + itemToRemove.quantity });
+        if (actualDelta > 0 && menuItem.stock_quantity < actualDelta) {
+          toast.error(`Only ${menuItem.stock_quantity} ${targetItem.name} left in stock`);
+          return;
+        }
+        await db.menu.update(itemId, { stock_quantity: Math.max(0, menuItem.stock_quantity - actualDelta) });
       }
 
       // 2. Update session orders in DB and memory
-      const updatedOrders = currentOrders.filter(o => o.item_id !== itemId);
+      const updatedOrders = newQty <= 0
+        ? currentOrders.filter(o => o.item_id !== itemId)
+        : currentOrders.map(o => o.item_id === itemId ? { ...o, quantity: newQty } : o);
+
       await db.sessions.update(session.id, { orders: updatedOrders });
       session.orders = updatedOrders;
       setCurrentOrders(updatedOrders);
@@ -87,11 +97,23 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         setGroupShares(prev => distributeEvenShares(prev.length, newTotal, prev, customer));
       }
 
-      toast.success(`Removed ${itemToRemove.name} and restored stock`);
+      if (newQty <= 0) {
+        toast.success(`Removed ${targetItem.name} and restored stock`);
+      } else if (actualDelta < 0) {
+        toast.success(`Reduced ${targetItem.name} to ${newQty}x & restored stock`);
+      } else {
+        toast.success(`Updated ${targetItem.name} to ${newQty}x`);
+      }
     } catch (err) {
       console.error(err);
-      toast.error('Failed to remove food item');
+      toast.error('Failed to update food item');
     }
+  };
+
+  const handleRemoveFoodItem = (itemId: string) => {
+    const target = currentOrders.find(o => o.item_id === itemId);
+    if (!target) return;
+    handleUpdateFoodQty(itemId, -target.quantity);
   };
 
   const distributeEvenShares = (
@@ -207,8 +229,6 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
   }, [session, station, rules, isManualOverride, manualGameCost, stopTime, refreshKey]);
 
   useEffect(() => {
-    const ptsDiscount = pointsToRedeem / conversionRate;
-    
     let spcDiscountPct = 0;
     if (settings && settings.special_discount_days) {
       const today = new Date().getDate();
@@ -219,7 +239,16 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
     
     const specialDiscountAmt = (bill.subtotal * spcDiscountPct) / 100;
     const customDiscountAmt = (bill.subtotal * customDiscount) / 100;
-    
+
+    // Auto-cap loyalty points if bill.subtotal shrinks (e.g., after removing food items)
+    const remainingAfterPct = Math.max(0, bill.subtotal - specialDiscountAmt - customDiscountAmt);
+    const maxRedeemablePts = Math.floor(remainingAfterPct * conversionRate);
+    const effectivePts = Math.min(pointsToRedeem, maxRedeemablePts);
+    if (effectivePts !== pointsToRedeem) {
+      setPointsToRedeem(effectivePts);
+    }
+
+    const ptsDiscount = effectivePts / conversionRate;
     const totalDiscounts = ptsDiscount + specialDiscountAmt + customDiscountAmt;
     const finalTotal = Math.max(0, bill.subtotal - totalDiscounts);
     
@@ -686,20 +715,41 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                     </span>
                     <span className="font-bold text-foreground text-sm">{currencyStr} {bill.food.toFixed(2)}</span>
                   </div>
-                  <div className="space-y-1 pt-1 border-t border-border/30">
+                  <div className="space-y-1.5 pt-1 border-t border-border/30">
                     {currentOrders.map((o) => (
-                      <div key={o.item_id} className="flex justify-between items-center text-xs bg-background/60 px-2 py-1 rounded border border-border/20">
-                        <span className="text-foreground font-medium truncate max-w-[200px]">
-                          {o.quantity}x {o.name} <span className="text-muted-foreground text-[10px]">({currencyStr}{(o.price_at_order * o.quantity).toFixed(2)})</span>
+                      <div key={o.item_id} className="flex justify-between items-center gap-2 text-xs bg-background/60 px-2 py-1.5 rounded border border-border/20">
+                        <span className="text-foreground font-medium truncate flex-1">
+                          {o.name} <span className="text-muted-foreground text-[10px]">({currencyStr}{(o.price_at_order * o.quantity).toFixed(2)})</span>
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFoodItem(o.item_id)}
-                          className="text-muted-foreground hover:text-red-400 p-1 hover:bg-red-500/10 rounded transition-colors shrink-0 ml-1"
-                          title={`Cancel / remove ${o.name} from bill`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1 bg-muted/80 rounded px-1 py-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateFoodQty(o.item_id, -1)}
+                              className="w-5 h-5 flex items-center justify-center rounded bg-background hover:bg-destructive hover:text-white transition-colors"
+                              title={`Decrease ${o.name} quantity`}
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="text-xs font-bold w-4 text-center">{o.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateFoodQty(o.item_id, 1)}
+                              className="w-5 h-5 flex items-center justify-center rounded bg-background hover:bg-indigo-500 hover:text-white transition-colors"
+                              title={`Increase ${o.name} quantity`}
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFoodItem(o.item_id)}
+                            className="text-muted-foreground hover:text-red-400 p-1 hover:bg-red-500/10 rounded transition-colors shrink-0"
+                            title={`Remove all ${o.name} from bill`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -741,8 +791,9 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                     max={customer.loyalty_points} 
                     value={pointsToRedeem} 
                     onChange={(e) => {
-                      const maxAllowed = Math.min(customer.loyalty_points, Math.ceil(bill.subtotal * conversionRate));
-                      const val = Math.min(Number(e.target.value) || 0, maxAllowed);
+                      const remainingAfterPct = Math.max(0, bill.subtotal - bill.specialDiscountAmt - bill.customDiscountAmt);
+                      const maxAllowed = Math.min(customer.loyalty_points, Math.floor(remainingAfterPct * conversionRate));
+                      const val = Math.max(0, Math.min(Number(e.target.value) || 0, maxAllowed));
                       setPointsToRedeem(val);
                     }}
                     className="border-white/10 bg-black/40 h-8 text-xs"
@@ -752,7 +803,8 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
                     variant="secondary" 
                     className="bg-white/10 hover:bg-white/20 border border-white/5 h-8 text-xs" 
                     onClick={() => {
-                      const maxRedeemableForBill = Math.ceil(bill.subtotal * conversionRate);
+                      const remainingAfterPct = Math.max(0, bill.subtotal - bill.specialDiscountAmt - bill.customDiscountAmt);
+                      const maxRedeemableForBill = Math.floor(remainingAfterPct * conversionRate);
                       setPointsToRedeem(Math.min(customer.loyalty_points, maxRedeemableForBill));
                     }}
                   >

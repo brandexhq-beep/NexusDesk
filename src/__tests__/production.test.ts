@@ -300,6 +300,12 @@ const switchedSession: Session = {
 const finalCalc = calculateSessionGameCost(switchedSession, mockStation, [], endAt, 0, 0);
 assert.strictEqual(finalCalc.cost, 300, '30m @ PS5 (₹100) + 30m @ GTA 6 (₹200) must equal ₹300');
 
+// Also verify extended_minutes (30m) banked at old ₹200/hr rate (+₹100) and reset to 0
+const midWithExt: Session = { ...midSession, extended_minutes: 30 };
+const bankedWithExt = bankSessionRateSegment(midWithExt, mockStation, [], 0, switchAt);
+assert.strictEqual(bankedWithExt.base_amount, 200, '30m play (₹100) + 30m ext @ ₹200/hr (₹100) must lock ₹200');
+assert.strictEqual(bankedWithExt.extended_minutes, 0, 'extended_minutes must reset to 0 after banking');
+
 console.log('✅ Test 8 Passed: Fair Mid-Session Rate Locking Verification');
 
 console.log('\n--- ALL REGRESSION TESTS PASSED SUCCESSFULLY ---');

@@ -349,15 +349,21 @@ export function bankSessionRateSegment(
   billing_segment_start: number;
   billing_segment_paused_ms: number;
   billing_free_mins_used: number;
+  extended_minutes: number;
   bankedSegmentCost: number;
 } {
+  const extMins = session.extended_minutes || 0;
+  const oldHourly = session.pricing_snapshot?.hourly_rate || currentStation.hourly_rate;
+  const extCost = extMins > 0 ? (extMins / 60) * oldHourly : 0;
+
   if (session.combo_id) {
     return {
-      base_amount: session.base_amount || 0,
+      base_amount: Math.round(((session.base_amount || 0) + extCost) * 100) / 100,
       billing_segment_start: session.billing_segment_start ?? Number(session.start_time),
       billing_segment_paused_ms: session.billing_segment_paused_ms ?? 0,
       billing_free_mins_used: session.billing_free_mins_used || 0,
-      bankedSegmentCost: 0,
+      extended_minutes: 0,
+      bankedSegmentCost: Math.round(extCost * 100) / 100,
     };
   }
 
@@ -373,10 +379,11 @@ export function bankSessionRateSegment(
   );
 
   return {
-    base_amount: Math.round(calc.cost * 100) / 100,
+    base_amount: Math.round((calc.cost + extCost) * 100) / 100,
     billing_segment_start: effectiveNow,
     billing_segment_paused_ms: totalPausedMs,
     billing_free_mins_used: calc.totalMinutesUsed,
-    bankedSegmentCost: Math.round(calc.segmentCost * 100) / 100,
+    extended_minutes: 0,
+    bankedSegmentCost: Math.round((calc.segmentCost + extCost) * 100) / 100,
   };
 }
