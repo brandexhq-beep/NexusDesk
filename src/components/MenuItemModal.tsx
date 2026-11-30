@@ -82,6 +82,21 @@ export function MenuItemModal({ open, item, onClose, onSaveSuccess }: MenuItemMo
 
       if (item) {
         await db.menu.update(item.id, payload);
+        // Sync updated price/name to any currently active (unsettled) sessions
+        if (Number(item.price) !== payload.price || item.name !== payload.name) {
+          const allSessions = await db.sessions.getAll();
+          const activeWithItem = allSessions.filter(
+            s => s.status === 'active' && (s.orders || []).some(o => o.item_id === item.id)
+          );
+          for (const sess of activeWithItem) {
+            const updatedOrders = (sess.orders || []).map(o =>
+              o.item_id === item.id
+                ? { ...o, name: payload.name, price_at_order: payload.price }
+                : o
+            );
+            await db.sessions.update(sess.id, { orders: updatedOrders });
+          }
+        }
       } else {
         await db.menu.add(payload);
       }

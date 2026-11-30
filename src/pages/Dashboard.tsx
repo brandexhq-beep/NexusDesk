@@ -645,13 +645,6 @@ function StationCard({
     }
   };
 
-  const handleExtend = async (mins: number) => {
-    if (!activeSession) return;
-    const currentExtended = activeSession.extended_minutes || 0;
-    await db.sessions.update(activeSession.id, { extended_minutes: currentExtended + mins });
-    setActiveSession({ ...activeSession, extended_minutes: currentExtended + mins });
-  };
-
   const handleManualReminder = async () => {
     if (!activeSession || !customer?.phone) return;
     try {
@@ -945,30 +938,7 @@ function StationCard({
             </Button>
           ) : (
             <div className="w-full space-y-2 min-w-0">
-              {/* Row 1: Extensions + Pause/Resume toggle */}
-              <div className="grid grid-cols-3 gap-1.5">
-                <Button variant="outline" className="border-white/10 hover:bg-white/5 text-[11px] h-7 px-1 text-indigo-300 font-medium" onClick={() => handleExtend(30)}>
-                  +30m
-                </Button>
-                <Button variant="outline" className="border-white/10 hover:bg-white/5 text-[11px] h-7 px-1 text-indigo-300 font-medium" onClick={() => handleExtend(60)}>
-                  +1h
-                </Button>
-                <Button 
-                  variant="outline" 
-                  className={`text-[11px] h-7 px-1.5 font-medium flex items-center justify-center gap-1 transition-colors ${
-                    isPaused 
-                      ? 'border-amber-500/50 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30' 
-                      : 'border-white/10 hover:bg-white/5 text-amber-400'
-                  }`} 
-                  onClick={handleTogglePause}
-                  title={isPaused ? "Resume Session" : "Pause Session"}
-                >
-                  {isPaused ? <Play className="w-3 h-3 fill-current shrink-0" /> : <Pause className="w-3 h-3 shrink-0" />}
-                  <span className="truncate">{isPaused ? 'Resume' : 'Pause'}</span>
-                </Button>
-              </div>
-
-              {/* Row 2: Utilities (Bell, Manage/Transfer) + Actions (Item, Stop) */}
+              {/* Row 1: Utilities (Bell, Manage/Transfer) + Pause/Resume toggle */}
               <div className="flex items-center gap-1.5 min-w-0">
                 <Button variant="outline" title="WhatsApp Reminder" size="sm" className="h-8 w-8 p-0 shrink-0 border-white/10 hover:bg-white/5 text-blue-400" onClick={handleManualReminder}>
                   <Bell className="w-3.5 h-3.5" />
@@ -976,6 +946,23 @@ function StationCard({
                 <Button variant="outline" title="Switch Game, Players or Transfer Station" size="sm" className="h-8 w-8 p-0 shrink-0 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300" onClick={() => activeSession && onTransferClick(activeSession)}>
                   <ArrowRightLeft className="w-3.5 h-3.5" />
                 </Button>
+                <Button 
+                  variant="outline" 
+                  className={`flex-1 text-xs h-8 px-2 font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                    isPaused 
+                      ? 'border-amber-500/50 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30' 
+                      : 'border-white/10 hover:bg-white/5 text-amber-400'
+                  }`} 
+                  onClick={handleTogglePause}
+                  title={isPaused ? "Resume Session" : "Pause Session"}
+                >
+                  {isPaused ? <Play className="w-3.5 h-3.5 fill-current shrink-0" /> : <Pause className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{isPaused ? 'Resume' : 'Pause'}</span>
+                </Button>
+              </div>
+
+              {/* Row 2: Actions (Item, Stop) */}
+              <div className="flex items-center gap-1.5 min-w-0">
                 <Button 
                   variant="outline" 
                   size="sm" 

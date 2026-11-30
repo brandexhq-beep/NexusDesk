@@ -23,11 +23,15 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
 
   useEffect(() => {
     if (session) {
-      db.menu.getAll().then(data => {
-        setItems(data.filter(i => i.active && i.category !== 'combo' && i.category !== 'package'));
+      Promise.all([
+        db.menu.getAll(),
+        db.sessions.getById(session.id)
+      ]).then(([menuData, freshSession]) => {
+        setItems(menuData.filter(i => i.active && i.category !== 'combo' && i.category !== 'package'));
+        const latestOrders = [...((freshSession?.orders ?? session.orders) || [])];
+        setCart(latestOrders);
+        setOriginalCart(latestOrders);
       });
-      setCart([...(session.orders || [])]);
-      setOriginalCart([...(session.orders || [])]);
       setSearchQuery('');
     } else {
       setCart([]);
@@ -94,7 +98,7 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
 
     const existing = cart.find(o => o.item_id === item.id);
     if (existing) {
-      setCart(cart.map(o => o.item_id === item.id ? { ...o, quantity: o.quantity + 1 } : o));
+      setCart(cart.map(o => o.item_id === item.id ? { ...o, name: item.name, price_at_order: item.price, quantity: o.quantity + 1 } : o));
     } else {
       setCart([...cart, { item_id: item.id, name: item.name, quantity: 1, price_at_order: item.price }]);
     }
@@ -143,7 +147,7 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
     if (cart.length !== originalCart.length) return true;
     for (const c of cart) {
       const orig = originalCart.find(o => o.item_id === c.item_id);
-      if (!orig || orig.quantity !== c.quantity) return true;
+      if (!orig || orig.quantity !== c.quantity || orig.price_at_order !== c.price_at_order) return true;
     }
     return false;
   })();
