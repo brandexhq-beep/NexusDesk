@@ -1,6 +1,6 @@
 ﻿import assert from 'node:assert';
-import { calculateDynamicCost } from '../lib/pricing.ts';
-import type { Station, PricingCategory, PricingSnapshot } from '../types/index.ts';
+import { calculateDynamicCost, buildSessionPricingSnapshot } from '../lib/pricing.ts';
+import type { Station, PricingCategory, PricingSnapshot, Game } from '../types/index.ts';
 
 console.log('--- Running NexusDesk Production Regression Tests ---');
 
@@ -230,5 +230,33 @@ const totalCostB = updatedCartB.reduce((sum, i) => sum + (i.price_at_order * i.q
 assert.strictEqual(totalCostB, 0, 'Cancelled cart total must be 0');
 
 console.log('✅ Test 6 Passed: Food Order Cancellation & Stock Delta Math Verification');
+
+// Test 7: Mid-Session Game Switch Pricing Snapshot Update
+const standardGame: Game = {
+  id: 'game-wwe',
+  name: 'WWE 2K26',
+  category: 'MULTIPLAYER',
+  total_copies: 2,
+  active: true,
+};
+const customGame: Game = {
+  id: 'game-gta6',
+  name: 'GTA 6',
+  category: 'ACTION / ADVENTURE',
+  total_copies: 2,
+  active: true,
+  has_custom_pricing: true,
+  custom_hourly_rate: 300,
+  custom_rate_30min: 200,
+};
+
+const snapStandard = buildSessionPricingSnapshot([standardGame], mockStation, ps5Category);
+assert.strictEqual(snapStandard?.hourly_rate, 200, 'Switching to WWE 2K26 should use PS5 category ₹200/hr rate');
+
+const snapCustom = buildSessionPricingSnapshot([customGame], mockStation, ps5Category);
+assert.strictEqual(snapCustom?.hourly_rate, 300, 'Switching to GTA 6 should use custom ₹300/hr rate');
+assert.strictEqual(snapCustom?.rate_30min, 200, 'Switching to GTA 6 should use custom ₹200 30-min rate');
+
+console.log('✅ Test 7 Passed: Mid-Session Game Switch Pricing Snapshot Verification');
 
 console.log('\n--- ALL REGRESSION TESTS PASSED SUCCESSFULLY ---');

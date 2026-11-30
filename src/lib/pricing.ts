@@ -1,4 +1,4 @@
-﻿import type { PricingCategory, PricingRule, PricingSnapshot, Station } from '../types';
+﻿import type { PricingCategory, PricingRule, PricingSnapshot, Station, Game } from '../types';
 
 export const PS5_PRICING_MATRIX: Record<number, Record<number, number>> = {
   5: { 1: 16, 2: 23, 3: 32, 4: 37 },
@@ -211,4 +211,67 @@ export function calculateDynamicCost(
   }
 
   return { cost, minutesUsed };
+}
+
+/**
+ * Build a pricing snapshot for a session given the selected games, station, and optional category.
+ * Prioritizes custom game pricing (e.g., GTA 6) over station/category defaults.
+ */
+export function buildSessionPricingSnapshot(
+  selectedGames: Game[],
+  station: Station,
+  assignedCat?: PricingCategory | null
+): PricingSnapshot | undefined {
+  const customGame = selectedGames.find(g => g.has_custom_pricing && g.custom_hourly_rate);
+  if (customGame) {
+    const customHourly = customGame.custom_hourly_rate || station.hourly_rate;
+    const custom30Min = customGame.custom_rate_30min || Math.round(customHourly * 0.6);
+
+    const customMatrix: Record<number, Record<number, number>> = {
+      5:  { 1: Math.round(customHourly * (5 / 60)),  2: Math.round(customHourly * (5 / 60) * 1.4),  3: Math.round(customHourly * (5 / 60) * 1.8),  4: Math.round(customHourly * (5 / 60) * 2.2) },
+      10: { 1: Math.round(customHourly * (10 / 60)), 2: Math.round(customHourly * (10 / 60) * 1.4), 3: Math.round(customHourly * (10 / 60) * 1.8), 4: Math.round(customHourly * (10 / 60) * 2.2) },
+      15: { 1: Math.round(customHourly * (15 / 60)), 2: Math.round(customHourly * (15 / 60) * 1.4), 3: Math.round(customHourly * (15 / 60) * 1.8), 4: Math.round(customHourly * (15 / 60) * 2.2) },
+      20: { 1: Math.round(customHourly * (20 / 60)), 2: Math.round(customHourly * (20 / 60) * 1.4), 3: Math.round(customHourly * (20 / 60) * 1.8), 4: Math.round(customHourly * (20 / 60) * 2.2) },
+      25: { 1: Math.round(customHourly * (25 / 60)), 2: Math.round(customHourly * (25 / 60) * 1.4), 3: Math.round(customHourly * (25 / 60) * 1.8), 4: Math.round(customHourly * (25 / 60) * 2.2) },
+      30: { 1: custom30Min,                          2: Math.round(custom30Min * 1.4),                 3: Math.round(custom30Min * 1.8),                 4: Math.round(custom30Min * 2.2) },
+      35: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (5 / 30)),  2: Math.round((custom30Min + (customHourly - custom30Min) * (5 / 30)) * 1.4),  3: Math.round((custom30Min + (customHourly - custom30Min) * (5 / 30)) * 1.8),  4: Math.round((custom30Min + (customHourly - custom30Min) * (5 / 30)) * 2.2) },
+      40: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (10 / 30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (10 / 30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (10 / 30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (10 / 30)) * 2.2) },
+      45: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (15 / 30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (15 / 30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (15 / 30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (15 / 30)) * 2.2) },
+      50: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (20 / 30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (20 / 30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (20 / 30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (20 / 30)) * 2.2) },
+      55: { 1: Math.round(custom30Min + (customHourly - custom30Min) * (25 / 30)), 2: Math.round((custom30Min + (customHourly - custom30Min) * (25 / 30)) * 1.4), 3: Math.round((custom30Min + (customHourly - custom30Min) * (25 / 30)) * 1.8), 4: Math.round((custom30Min + (customHourly - custom30Min) * (25 / 30)) * 2.2) },
+      60: { 1: customHourly,                         2: Math.round(customHourly * 1.4),                3: Math.round(customHourly * 1.8),                4: Math.round(customHourly * 2.2) },
+    };
+
+    return {
+      category_id: `game-${customGame.id}`,
+      category_name: `${customGame.name} Special Rate`,
+      durations: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
+      player_counts: [1, 2, 3, 4],
+      price_matrix: customMatrix,
+      hourly_rate: customHourly,
+      rate_30min: custom30Min,
+    };
+  }
+
+  if (assignedCat) {
+    return {
+      category_id: assignedCat.id,
+      category_name: assignedCat.name,
+      durations: assignedCat.durations,
+      player_counts: assignedCat.player_counts,
+      price_matrix: assignedCat.price_matrix,
+      hourly_rate: assignedCat.hourly_rate,
+    };
+  }
+
+  if (station.player_rates) {
+    return {
+      durations: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
+      player_counts: [1, 2, 3, 4],
+      price_matrix: { 60: station.player_rates },
+      hourly_rate: station.hourly_rate,
+    };
+  }
+
+  return undefined;
 }

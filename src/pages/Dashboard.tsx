@@ -4,7 +4,7 @@ import type { Station, Session, PricingRule, Customer, Game } from '../types';
 import { calculateDynamicCost } from '../lib/pricing';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Gamepad2, Play, Square, Plus, CalendarDays, Bell, Users, BarChart3, Search, Pause, Clock, CreditCard, Pencil, Utensils } from 'lucide-react';
+import { Gamepad2, Play, Square, Plus, CalendarDays, Bell, Users, BarChart3, Search, Pause, Clock, CreditCard, Pencil, Utensils, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { StartSessionModal } from '../components/StartSessionModal';
@@ -31,6 +31,7 @@ export function Dashboard() {
   const [editPaymentSession, setEditPaymentSession] = useState<Session | null>(null);
   const [editSessionCustomerData, setEditSessionCustomerData] = useState<{station: Station, session: Session, customer: Customer | null} | null>(null);
   const [renamingStation, setRenamingStation] = useState<Station | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   
   const [stationSearch, setStationSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'occupied' | 'free'>('all');
@@ -68,6 +69,7 @@ export function Dashboard() {
     setStations([...stationsData]);
     setRules(rulesData);
     setGames(gamesData);
+    setRefreshNonce(n => n + 1);
     setLoading(false);
   };
 
@@ -400,7 +402,7 @@ export function Dashboard() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                       {catStations.map(station => (
                         <StationCard 
                           key={station.id} 
@@ -408,6 +410,7 @@ export function Dashboard() {
                           rules={rules}
                           allGames={games}
                           now={currentTime.getTime()}
+                          refreshNonce={refreshNonce}
                           onMove={(dir) => moveStation(station, dir)}
                           onStartClick={() => setStartModalStation(station)} 
                           onTransferClick={(session) => setTransferModalData({station, session})}
@@ -497,6 +500,7 @@ function StationCard({
   rules, 
   allGames, 
   now, 
+  refreshNonce,
   onMove,
   onStartClick, 
   onTransferClick,
@@ -510,6 +514,7 @@ function StationCard({
   rules: PricingRule[], 
   allGames: Game[], 
   now: number, 
+  refreshNonce: number,
   onMove: (dir: 'left' | 'right') => void,
   onStartClick: () => void, 
   onTransferClick: (session: Session) => void,
@@ -554,7 +559,7 @@ function StationCard({
       setActiveSession(null);
       setCustomer(null);
     }
-  }, [isRunning, station.id]);
+  }, [isRunning, station.id, refreshNonce]);
 
   useEffect(() => {
     if (!activeSession) return;
@@ -695,11 +700,12 @@ function StationCard({
         isPaused ? 'border-amber-500/40 hover:border-amber-500/70 shadow-amber-950/20' :
         'border-white/10 hover:border-indigo-500/50'
       }`}>
-        <CardHeader className="p-3 pb-2.5 border-b border-white/5 space-y-0">
-          <div className="flex items-center justify-between gap-1.5 min-w-0">
-            <CardTitle className="text-sm font-bold flex items-center gap-1.5 truncate min-w-0 flex-1">
+        <CardHeader className="p-3 pb-2.5 border-b border-white/5 space-y-1.5">
+          {/* Row 1: Full Station Name + Status */}
+          <div className="flex items-start justify-between gap-2 min-w-0">
+            <CardTitle className="text-sm sm:text-[15px] font-bold flex items-center gap-1.5 min-w-0 flex-1 leading-tight" title={station.name}>
               <Gamepad2 className="w-4 h-4 text-primary shrink-0" />
-              <span className="truncate">{station.name}</span>
+              <span className="break-words">{station.name}</span>
               {onRenameStation && (
                 <button
                   type="button"
@@ -714,23 +720,22 @@ function StationCard({
                 </button>
               )}
             </CardTitle>
-            <div className="flex items-center gap-1 shrink-0">
-              <div className="flex items-center bg-black/40 border border-white/10 rounded px-0.5 py-0.5">
-                <button 
-                  onClick={() => onMove('left')} 
-                  className="text-[10px] text-muted-foreground hover:text-white px-1 hover:bg-white/10 rounded" 
-                  title="Move Left"
-                >
-                  ⬅️
-                </button>
-                <button 
-                  onClick={() => onMove('right')} 
-                  className="text-[10px] text-muted-foreground hover:text-white px-1 hover:bg-white/10 rounded" 
-                  title="Move Right"
-                >
-                  ➡️
-                </button>
-              </div>
+            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+              isPaused ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' :
+              isRunning ? 'bg-red-500/15 text-red-400 border border-red-500/20' : 
+              isMaintenance ? 'bg-orange-500/10 text-orange-400' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+            }`}>
+              {isPaused ? 'PAUSED' : station.status}
+            </span>
+          </div>
+
+          {/* Row 2: Badges & Reorder Controls */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-mono text-muted-foreground">₹{station.hourly_rate}/hr</span>
+              {!isRunning && isHappyHour && (
+                <span className="px-2 py-0.5 rounded text-[9px] bg-emerald-500/20 text-emerald-400 uppercase font-bold tracking-wider">Happy Hour</span>
+              )}
               {isRunning && activeSession?.reminders_sent && activeSession.reminders_sent.length > 0 && (
                 <div className="flex gap-1">
                   {activeSession.reminders_sent.map(r => (
@@ -738,20 +743,26 @@ function StationCard({
                   ))}
                 </div>
               )}
-              <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider shrink-0 ${
-                isPaused ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' :
-                isRunning ? 'bg-red-500/15 text-red-400 border border-red-500/20' : 
-                isMaintenance ? 'bg-orange-500/10 text-orange-400' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-              }`}>
-                {isPaused ? 'PAUSED' : station.status}
-              </span>
+            </div>
+            <div className="flex items-center bg-black/40 border border-white/10 rounded p-0.5 shrink-0">
+              <button 
+                type="button"
+                onClick={() => onMove('left')} 
+                className="text-muted-foreground hover:text-white p-0.5 hover:bg-white/10 rounded transition-colors" 
+                title="Move Left"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button 
+                type="button"
+                onClick={() => onMove('right')} 
+                className="text-muted-foreground hover:text-white p-0.5 hover:bg-white/10 rounded transition-colors" 
+                title="Move Right"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
-          {!isRunning && isHappyHour && (
-            <div className="pt-1">
-              <span className="px-2 py-0.5 rounded text-[9px] bg-emerald-500/20 text-emerald-500 uppercase font-bold tracking-wider animate-pulse inline-block">Happy Hour</span>
-            </div>
-          )}
         </CardHeader>
         
         <CardContent className="p-3 py-3 flex-1 flex flex-col justify-between min-w-0">
@@ -799,19 +810,34 @@ function StationCard({
                 </div>
               </div>
 
-              {/* Selected / Running Game Display */}
+              {/* Selected / Running Game Display (Click Switch to change game or player count mid-session) */}
               {runningGames.length > 0 ? (
                 <div className="p-2 rounded-lg bg-cyan-950/40 border border-cyan-500/30 flex flex-col gap-1 shadow-sm shadow-cyan-950/50 min-w-0">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-cyan-300">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-cyan-300 gap-1">
                     <span className="flex items-center gap-1 tracking-wider uppercase font-mono text-[9px]">
                       <Gamepad2 className="w-3 h-3 text-cyan-400 shrink-0" />
                       Running Game
                     </span>
-                    {activeSession?.num_players ? (
-                      <span className="flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-200 font-mono shrink-0">
-                        <Users className="w-2.5 h-2.5 text-cyan-400" /> {activeSession.num_players}P
-                      </span>
-                    ) : null}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {activeSession?.num_players ? (
+                        <button
+                          type="button"
+                          onClick={() => activeSession && onTransferClick(activeSession)}
+                          className="flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-200 font-mono transition-colors"
+                          title="Change player count (1P-4P) or switch game"
+                        >
+                          <Users className="w-2.5 h-2.5 text-cyan-400" /> {activeSession.num_players}P
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => activeSession && onTransferClick(activeSession)}
+                        className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 border border-white/10 hover:border-cyan-400/40 text-cyan-200 transition-colors"
+                        title="Switch game or player count mid-session"
+                      >
+                        <Pencil className="w-2.5 h-2.5" /> Switch
+                      </button>
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1 mt-0.5">
                     {runningGames.map((gameName, idx) => (
@@ -825,16 +851,26 @@ function StationCard({
                   </div>
                 </div>
               ) : (
-                <div className="p-2 rounded-md bg-white/5 border border-white/5 flex items-center justify-between text-xs text-muted-foreground">
+                <div className="p-2 rounded-md bg-white/5 border border-white/5 flex items-center justify-between text-xs text-muted-foreground gap-2">
                   <span className="flex items-center gap-1.5 truncate">
                     <Gamepad2 className="w-3 h-3 opacity-60 shrink-0" />
                     No Game Tagged
                   </span>
-                  {activeSession?.num_players ? (
-                    <span className="flex items-center gap-1 text-[10px] text-muted-foreground shrink-0">
-                      <Users className="w-3 h-3" /> {activeSession.num_players}P
-                    </span>
-                  ) : null}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {activeSession?.num_players ? (
+                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground shrink-0">
+                        <Users className="w-3 h-3" /> {activeSession.num_players}P
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => activeSession && onTransferClick(activeSession)}
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 border border-white/10 text-cyan-300 transition-colors"
+                      title="Tag game or change player count"
+                    >
+                      + Game
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -938,18 +974,18 @@ function StationCard({
                 </Button>
               </div>
 
-              {/* Row 2: Utilities (Bell, Transfer) + Actions (Item, Stop) */}
+              {/* Row 2: Utilities (Bell, Manage/Transfer) + Actions (Item, Stop) */}
               <div className="flex items-center gap-1.5 min-w-0">
                 <Button variant="outline" title="WhatsApp Reminder" size="sm" className="h-8 w-8 p-0 shrink-0 border-white/10 hover:bg-white/5 text-blue-400" onClick={handleManualReminder}>
                   <Bell className="w-3.5 h-3.5" />
                 </Button>
-                <Button variant="outline" title="Transfer Station / Players" size="sm" className="h-8 w-8 p-0 shrink-0 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300" onClick={() => activeSession && onTransferClick(activeSession)}>
+                <Button variant="outline" title="Switch Game, Players or Transfer Station" size="sm" className="h-8 w-8 p-0 shrink-0 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300" onClick={() => activeSession && onTransferClick(activeSession)}>
                   <ArrowRightLeft className="w-3.5 h-3.5" />
                 </Button>
                 <Button 
                   variant="outline" 
                   size="sm" 
-                  className={`flex-1 h-8 text-xs px-2 min-w-0 font-medium ${
+                  className={`flex-1 h-8 text-xs px-2.5 min-w-[68px] font-medium ${
                     activeOrders.length > 0 
                       ? 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20' 
                       : 'border-white/10 hover:bg-white/5'
@@ -958,13 +994,13 @@ function StationCard({
                   title="Add or remove food & drinks"
                 >
                   <Plus className="w-3.5 h-3.5 mr-1 shrink-0" />
-                  <span className="truncate">
+                  <span>
                     {activeOrders.length > 0 ? `Item (${activeOrders.length})` : 'Item'}
                   </span>
                 </Button>
-                <Button variant="destructive" size="sm" className="flex-1 h-8 bg-red-500/20 text-red-500 hover:bg-red-500/30 border border-red-500/20 text-xs px-2 min-w-0 font-semibold" onClick={() => activeSession && onStopClick(activeSession)}>
+                <Button variant="destructive" size="sm" className="flex-1 h-8 bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/20 text-xs px-2.5 min-w-[64px] font-semibold" onClick={() => activeSession && onStopClick(activeSession)}>
                   <Square className="w-3.5 h-3.5 mr-1 shrink-0" />
-                  <span className="truncate">Stop</span>
+                  <span>Stop</span>
                 </Button>
               </div>
             </div>
