@@ -91,12 +91,6 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         };
       });
 
-      // 4. Update group split shares if active
-      if (paymentMode === 'group_split') {
-        const newTotal = Math.max(0, bill.gameTime + newFoodCost - bill.discount);
-        setGroupShares(prev => distributeEvenShares(prev.length, newTotal, prev, customer));
-      }
-
       if (newQty <= 0) {
         toast.success(`Removed ${targetItem.name} and restored stock`);
       } else if (actualDelta < 0) {
@@ -260,7 +254,7 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
       total: finalTotal
     }));
 
-    // Auto update split amounts if in mixed mode
+    // Auto update split amounts if in mixed or group_split mode
     if (paymentModeRef.current === 'mixed') {
       const currentCash = parseFloat(splitCashRef.current) || 0;
       if (currentCash <= finalTotal) {
@@ -269,6 +263,8 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
         setSplitCash(finalTotal.toFixed(2));
         setSplitUpi('0.00');
       }
+    } else if (paymentModeRef.current === 'group_split') {
+      setGroupShares(prev => distributeEvenShares(prev.length || groupSplitCount, finalTotal, prev, customer));
     }
   }, [pointsToRedeem, conversionRate, bill.subtotal, customDiscount, settings]);
 
@@ -344,9 +340,17 @@ export function StopSessionModal({ station, session, rules, onClose, onStop, sto
   };
 
   const handleCheckout = async () => {
-    if (!session || !station) return;
+    if (!session || !station || loading || isCompletedRef.current) return;
     setLoading(true);
     try {
+      // Guard against duplicate/double-submit if session was already completed
+      const liveDbSession = await db.sessions.getById(session.id);
+      if (!liveDbSession || liveDbSession.status !== 'active') {
+        toast.info('This session has already been settled.');
+        isCompletedRef.current = true;
+        onClose();
+        return;
+      }
       let finalCash = 0;
       let finalUpi = 0;
       let finalWallet = 0;

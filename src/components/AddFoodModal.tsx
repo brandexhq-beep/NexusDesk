@@ -51,34 +51,29 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
     return initialStock - (qtyInCart - qtyInOriginal);
   };
 
-  /** Persist a removal or clearance of already-saved items immediately so closing the overlay never reverts it. */
-  const persistRemovalImmediately = async (nextCart: SessionOrder[], removedLabel?: string) => {
+  /** Persist removal of a saved item (or all saved items) immediately without accidentally committing other unsaved cart edits. */
+  const persistRemovalImmediately = async (removedItemId?: string, removedLabel?: string) => {
     if (!session) return;
     setLoading(true);
     try {
+      const nextSavedCart = removedItemId
+        ? originalCart.filter(o => o.item_id !== removedItemId)
+        : [];
+
       const allMenuItems = await db.menu.getAll();
-      const affectedItemIds = new Set([
-        ...originalCart.map(o => o.item_id),
-        ...nextCart.map(o => o.item_id)
-      ]);
-
-      for (const itemId of affectedItemIds) {
-        const oldQty = originalCart.find(o => o.item_id === itemId)?.quantity || 0;
-        const newQty = nextCart.find(o => o.item_id === itemId)?.quantity || 0;
-        const delta = newQty - oldQty;
-
-        if (delta !== 0) {
-          const menuItem = allMenuItems.find(i => i.id === itemId);
+      for (const orig of originalCart) {
+        const stillSaved = nextSavedCart.some(o => o.item_id === orig.item_id);
+        if (!stillSaved && orig.quantity > 0) {
+          const menuItem = allMenuItems.find(i => i.id === orig.item_id);
           if (menuItem && menuItem.stock_quantity !== undefined) {
-            const newStock = Math.max(0, menuItem.stock_quantity - delta);
-            await db.menu.update(menuItem.id, { stock_quantity: newStock });
+            await db.menu.update(menuItem.id, { stock_quantity: menuItem.stock_quantity + orig.quantity });
           }
         }
       }
 
-      await db.sessions.update(session.id, { orders: nextCart });
-      session.orders = nextCart;
-      setOriginalCart([...nextCart]);
+      await db.sessions.update(session.id, { orders: nextSavedCart });
+      session.orders = nextSavedCart;
+      setOriginalCart([...nextSavedCart]);
 
       const refreshedMenu = await db.menu.getAll();
       setItems(refreshedMenu.filter(i => i.active && i.category !== 'combo' && i.category !== 'package'));
@@ -119,7 +114,7 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
       setCart(nextCart);
       const wasSaved = originalCart.some(o => o.item_id === itemId);
       if (wasSaved) {
-        await persistRemovalImmediately(nextCart, existing.name);
+        await persistRemovalImmediately(itemId, existing.name);
       }
     } else {
       setCart(cart.map(o => o.item_id === itemId ? { ...o, quantity: newQty } : o));
@@ -132,14 +127,14 @@ export function AddFoodModal({ session, onClose, onAdd }: AddFoodModalProps) {
     setCart(nextCart);
     const wasSaved = originalCart.some(o => o.item_id === itemId);
     if (wasSaved) {
-      await persistRemovalImmediately(nextCart, target?.name);
+      await persistRemovalImmediately(itemId, target?.name);
     }
   };
 
   const handleClearCart = async () => {
     setCart([]);
     if (originalCart.length > 0) {
-      await persistRemovalImmediately([]);
+      await persistRemovalImmediately(undefined);
     }
   };
 
