@@ -306,10 +306,12 @@ async function cleanupOrphanedSessionBrowsers(sessionDir, forceScan = false) {
     }
 
     await clearStaleLockFiles(sessionDir);
-    clearStaleServiceWorker(sessionDir);
+    if (forceScan) {
+        clearStaleServiceWorker(sessionDir);
+    }
 }
 
-async function destroyClientSafely(targetClient = null, destroyTimeoutMs = 2000) {
+async function destroyClientSafely(targetClient = null, destroyTimeoutMs = 6000) {
     const oldClient = targetClient || client;
     if (!targetClient || targetClient === client) {
         client = null;
@@ -331,7 +333,13 @@ async function destroyClientSafely(targetClient = null, destroyTimeoutMs = 2000)
 
     try {
         await Promise.race([
-            oldClient.destroy().catch(() => {}),
+            (async () => {
+                try { await oldClient.destroy(); } catch {}
+                // Ensure browser closes gracefully so Chromium flushes IndexedDB/LevelDB auth state
+                if (oldClient.pupBrowser && proc && proc.exitCode === null && !proc.killed) {
+                    try { await oldClient.pupBrowser.close(); } catch {}
+                }
+            })(),
             sleep(destroyTimeoutMs),
         ]);
     } catch {}
@@ -346,9 +354,6 @@ async function destroyClientSafely(targetClient = null, destroyTimeoutMs = 2000)
     }
 }
 
-const WA_PINNED_VERSION = '2.3000.1048860261-alpha';
-const WA_REMOTE_HTML_URL = `https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/${WA_PINNED_VERSION}.html`;
-
 function clearStaleServiceWorker(sessionDir) {
     const swDir = path.join(sessionDir, 'Default', 'Service Worker');
     if (!fs.existsSync(swDir)) return;
@@ -360,60 +365,33 @@ function clearStaleServiceWorker(sessionDir) {
     }
 }
 
-async function ensureLocalWebCache() {
-    const cacheDir = path.join(app.getPath('userData'), '.wwebjs_cache');
-    const cachedHtmlPath = path.join(cacheDir, `${WA_PINNED_VERSION}.html`);
-    if (fs.existsSync(cachedHtmlPath)) {
-        try {
-            if (fs.statSync(cachedHtmlPath).size > 10000) return cacheDir;
-        } catch {}
-    }
-
+function clearLegacyPinnedWebCache() {
     try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 10000);
-        const res = await fetch(WA_REMOTE_HTML_URL, { signal: controller.signal });
-        clearTimeout(timer);
-        if (res.ok) {
-            const html = await res.text();
-            if (html && html.length > 10000) {
-                fs.mkdirSync(cacheDir, { recursive: true });
-                fs.writeFileSync(cachedHtmlPath, html, 'utf-8');
-                console.log('[WhatsApp] Cached pinned WhatsApp Web version locally.');
-                return cacheDir;
-            }
+        const cacheDir = path.join(app.getPath('userData'), '.wwebjs_cache');
+        if (fs.existsSync(cacheDir)) {
+            fs.rmSync(cacheDir, { recursive: true, force: true });
+            console.log('[WhatsApp] Cleared legacy pinned .wwebjs_cache so live WhatsApp Web loads cleanly.');
         }
     } catch (err) {
-        console.warn('[WhatsApp] Could not pre-cache pinned WhatsApp Web HTML:', err.message);
+        console.warn('[WhatsApp] Could not clear legacy web cache:', err.message);
     }
-    return null;
 }
 
 // ─── Build Client ─────────────────────────────────────────────────────────────
-function buildClient(localCacheDir = null) {
+function buildClient() {
     const authDataPath = getAuthDataPath();
-    const webVersionOpts = localCacheDir
-        ? {
-              webVersion: WA_PINNED_VERSION,
-              webVersionCache: {
-                  type: 'local',
-                  path: localCacheDir,
-                  strict: false,
-              },
-          }
-        : {
-              webVersionCache: {
-                  type: 'remote',
-                  remotePath: WA_REMOTE_HTML_URL,
-                  strict: false,
-              },
-          };
+    const modernWinUserAgent =
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
     return new Client({
         authStrategy: new LocalAuth({
             dataPath: authDataPath,
         }),
-        ...webVersionOpts,
+        deviceName: 'Sara Gaming Zone POS',
+        userAgent: modernWinUserAgent,
+        webVersionCache: {
+            type: 'none',
+        },
         puppeteer: {
             headless: true,
             executablePath: getBrowserExecutablePath() || undefined,
@@ -463,13 +441,13 @@ function startWhatsAppClient(ipcMain) {
         const sessionDir = getSessionDir();
         await destroyClientSafely();
         await cleanupOrphanedSessionBrowsers(sessionDir, forceClean);
-        const localCacheDir = await ensureLocalWebCache();
+        clearLegacyPinnedWebCache();
 
         if (gen !== lifecycleGen || isStopped || isManuallyDisconnected) return;
 
         let instance;
         try {
-            instance = buildClient(localCacheDir);
+            instance = buildClient();
             client = instance;
         } catch (err) {
             clientState = 'error';
@@ -573,9 +551,18 @@ function startWhatsAppClient(ipcMain) {
             console.warn('[WhatsApp] Disconnected:', reason);
             isClientReady = false;
             currentQR = null;
+            stopHealthHeartbeat();
+
+            if (reason === 'LOGOUT') {
+                clientState = 'disconnected';
+                initError = 'WhatsApp was logged out from your phone or session expired. Restarting for a fresh QR scan…';
+                restartAttempts = 0;
+                scheduleRestart(3000, false);
+                return;
+            }
+
             clientState = 'disconnected';
             initError = `Disconnected: ${reason}`;
-            stopHealthHeartbeat();
             scheduleRestart(5000);
         });
 
@@ -618,8 +605,10 @@ function startWhatsAppClient(ipcMain) {
     }
 
     // ── Health Heartbeat & Frame Liveness ────────────────────────────────────
+    let consecutiveHeartbeatFailures = 0;
     function startHealthHeartbeat() {
         stopHealthHeartbeat();
+        consecutiveHeartbeatFailures = 0;
         healthInterval = setInterval(async () => {
             if (!client || isStopped || isManuallyDisconnected) return;
             try {
@@ -627,8 +616,14 @@ function startWhatsAppClient(ipcMain) {
                     client.getState(),
                     new Promise((_, rej) => setTimeout(() => rej(new Error('HeartbeatTimeout')), 10000)),
                 ]);
-                if (state !== 'CONNECTED') {
-                    console.warn(`[WhatsApp] Heartbeat: unexpected state "${state}" — auto-reconnecting.`);
+                if (state === 'CONNECTED') {
+                    consecutiveHeartbeatFailures = 0;
+                    return;
+                }
+                // Allow transient OPENING / PAIRING states once before forcing a restart
+                consecutiveHeartbeatFailures++;
+                console.warn(`[WhatsApp] Heartbeat: state "${state}" (${consecutiveHeartbeatFailures}/2).`);
+                if (consecutiveHeartbeatFailures >= 2) {
                     isClientReady = false;
                     clientState = 'disconnected';
                     initError = `Connection stale (state: ${state}). Auto-reconnecting…`;
@@ -637,14 +632,15 @@ function startWhatsAppClient(ipcMain) {
                 }
             } catch (err) {
                 console.warn('[WhatsApp] Heartbeat check caught:', err.message);
-                const isDead = err.message === 'HeartbeatTimeout' ||
+                const isBrowserGone =
                     err.message.includes('Protocol error') ||
                     err.message.includes('detached Frame') ||
                     err.message.includes('detached frame') ||
                     err.message.includes('Execution context was destroyed') ||
                     err.message.includes('Target closed') ||
                     err.message.includes('Session closed');
-                if (isDead) {
+                consecutiveHeartbeatFailures++;
+                if (isBrowserGone || consecutiveHeartbeatFailures >= 2) {
                     isClientReady = false;
                     clientState = 'disconnected';
                     initError = `Connection lost (${err.message.slice(0, 70)}). Auto-reconnecting…`;

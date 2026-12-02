@@ -283,11 +283,11 @@ app.on('before-quit', async (e) => {
   
   console.log('[App] Teardown started...');
   
-  // Emergency exit timer if cleanup hangs
+  // Emergency exit timer if cleanup hangs (allow 8s for Chromium IndexedDB flush)
   const forceQuitTimer = setTimeout(() => {
-    console.warn('[App] Teardown timed out after 4s — forcing quit.');
+    console.warn('[App] Teardown timed out after 8s — forcing quit.');
     app.exit(0);
-  }, 4000);
+  }, 8000);
 
   try {
     await stopWhatsAppClient();
