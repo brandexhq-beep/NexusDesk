@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('api', {
     expenses: {
       getAll:   ()          => ipcRenderer.invoke('db:expenses:getAll'),
       add:      (expense)   => ipcRenderer.invoke('db:expenses:add', expense),
+      update:   (id, data)  => ipcRenderer.invoke('db:expenses:update', id, data),
       delete:   (id)        => ipcRenderer.invoke('db:expenses:delete', id),
     },
     whatsappQueue: {

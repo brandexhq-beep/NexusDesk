@@ -1,6 +1,7 @@
 ﻿import assert from 'node:assert';
 import { calculateDynamicCost, buildSessionPricingSnapshot, calculateSessionGameCost, bankSessionRateSegment } from '../lib/pricing.ts';
-import type { Station, PricingCategory, PricingSnapshot, Game, Session } from '../types/index.ts';
+import { getLocalMonthKey, filterExpensesByMonth, summarizeExpenses, getAdjacentMonthKey } from '../lib/expenses.ts';
+import type { Station, PricingCategory, PricingSnapshot, Game, Session, Expense } from '../types/index.ts';
 
 console.log('--- Running NexusDesk Production Regression Tests ---');
 
@@ -307,5 +308,31 @@ assert.strictEqual(bankedWithExt.base_amount, 200, '30m play (₹100) + 30m ext 
 assert.strictEqual(bankedWithExt.extended_minutes, 0, 'extended_minutes must reset to 0 after banking');
 
 console.log('✅ Test 8 Passed: Fair Mid-Session Rate Locking Verification');
+
+// Test 9: Month-Wise Expense Cutoff & IST Boundary Verification
+const novExp: Expense = {
+  id: 'exp-nov',
+  amount: 5000,
+  category: 'utilities',
+  note: 'November Electricity',
+  timestamp: new Date(2026, 10, 30, 22, 0, 0).getTime(), // Nov 30, 2026
+};
+const decMidnightExp: Expense = {
+  id: 'exp-dec-1',
+  amount: 1200,
+  category: 'inventory',
+  note: 'Dec 1 Early Morning Stock',
+  timestamp: new Date(2026, 11, 1, 1, 30, 0).getTime(), // Dec 1, 2026 01:30 AM local
+};
+
+assert.strictEqual(getLocalMonthKey(novExp.timestamp), '2026-11');
+assert.strictEqual(getLocalMonthKey(decMidnightExp.timestamp), '2026-12');
+assert.strictEqual(getAdjacentMonthKey('2026-01', -1), '2025-12');
+
+const decOnly = filterExpensesByMonth([novExp, decMidnightExp], '2026-12', false);
+assert.strictEqual(decOnly.length, 1, 'December cutoff must exclude November expenses');
+assert.strictEqual(summarizeExpenses(decOnly).total, 1200, 'December total must be ₹1200, not ₹6200');
+
+console.log('✅ Test 9 Passed: Month-Wise Expense Cutoff & Summary Verification');
 
 console.log('\n--- ALL REGRESSION TESTS PASSED SUCCESSFULLY ---');

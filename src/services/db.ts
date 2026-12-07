@@ -484,9 +484,13 @@ export const db = {
   },
   expenses: {
     getAll:  async (): Promise<import('../types').Expense[]> => api.db.expenses.getAll(),
-    add:     async (expense: Omit<import('../types').Expense, 'id' | 'timestamp'>): Promise<import('../types').Expense> => {
-      const newExpense = { ...expense, id: crypto.randomUUID(), timestamp: Date.now() };
+    add:     async (expense: Omit<import('../types').Expense, 'id' | 'timestamp'> & { timestamp?: number | Date }): Promise<import('../types').Expense> => {
+      const newExpense = { ...expense, id: crypto.randomUUID(), timestamp: expense.timestamp ?? Date.now() };
       return api.db.expenses.add(newExpense);
+    },
+    update:  async (id: string, data: Partial<import('../types').Expense>): Promise<import('../types').Expense> => {
+      if (api.db.expenses.update) return api.db.expenses.update(id, data);
+      return data as any;
     },
     delete: async (id: string): Promise<void> => api.db.expenses.delete(id),
   },

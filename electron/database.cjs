@@ -798,6 +798,7 @@ function setupIpcHandlers() {
   // EXPENSES
   handleSafe('db:expenses:getAll',    ()          => jsonStore.getAll('expenses'));
   handleSafe('db:expenses:add',       (_, item)   => jsonStore.add('expenses', item));
+  handleSafe('db:expenses:update',    (_, id, d)  => jsonStore.update('expenses', id, d));
   handleSafe('db:expenses:delete',    (_, id)     => jsonStore.delete('expenses', id));
 
   // WHATSAPP QUEUE
