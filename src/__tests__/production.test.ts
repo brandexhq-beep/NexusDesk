@@ -333,6 +333,10 @@ const decOnly = filterExpensesByMonth([novExp, decMidnightExp], '2026-12', false
 assert.strictEqual(decOnly.length, 1, 'December cutoff must exclude November expenses');
 assert.strictEqual(summarizeExpenses(decOnly).total, 1200, 'December total must be ₹1200, not ₹6200');
 
+// Also verify ISO string and numeric string timestamps resolve properly
+assert.strictEqual(getLocalMonthKey('2026-12-05T10:00:00.000Z'), '2026-12', 'ISO string timestamp must parse cleanly');
+assert.strictEqual(getLocalMonthKey(String(decMidnightExp.timestamp)), '2026-12', 'Numeric string timestamp must parse cleanly');
+
 console.log('✅ Test 9 Passed: Month-Wise Expense Cutoff & Summary Verification');
 
 console.log('\n--- ALL REGRESSION TESTS PASSED SUCCESSFULLY ---');

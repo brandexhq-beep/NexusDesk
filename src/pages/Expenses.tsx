@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { db } from '../services/db';
 import type { Expense, ExpenseCategory } from '../types';
 import {
+  parseTimestampMs,
   getLocalMonthKey,
   getLocalDateKey,
   localDateInputToTimestamp,
@@ -74,7 +75,7 @@ export function Expenses() {
     const [data, settings] = await Promise.all([db.expenses.getAll(), db.settings.get()]);
     setCurrency(settings.currency_symbol || '₹');
     setCafeName(settings.cafe_name || 'Gaming Cafe');
-    setExpenses(data.sort((a, b) => Number(b.timestamp) - Number(a.timestamp)));
+    setExpenses(data.sort((a, b) => (parseTimestampMs(b.timestamp) || 0) - (parseTimestampMs(a.timestamp) || 0)));
   };
 
   const openAddDialog = () => {
@@ -208,12 +209,15 @@ export function Expenses() {
         { label: 'Entries Count', value: visibleExpenses.length },
       ],
       headers: ['Date & Time', 'Category', 'Note', 'Amount'],
-      rows: visibleExpenses.map(e => [
-        new Date(e.timestamp).toLocaleString(),
-        CATEGORY_LABELS[e.category] || e.category,
-        e.note || '-',
-        (Number(e.amount) || 0).toFixed(2),
-      ]),
+      rows: visibleExpenses.map(e => {
+        const ms = parseTimestampMs(e.timestamp);
+        return [
+          Number.isNaN(ms) ? '—' : new Date(ms).toLocaleString(),
+          CATEGORY_LABELS[e.category] || e.category,
+          e.note || '-',
+          (Number(e.amount) || 0).toFixed(2),
+        ];
+      }),
       filename: viewAllTime ? 'expenses-all-time.csv' : `expenses-${selectedMonth}.csv`,
     });
     toast.success(`Exported ${periodTitle} expenses CSV`);
@@ -430,13 +434,18 @@ export function Expenses() {
                 visibleExpenses.map((expense) => (
                   <TableRow key={expense.id} className="border-white/10 hover:bg-white/5">
                     <TableCell className="font-medium text-xs sm:text-sm">
-                      {new Date(expense.timestamp).toLocaleString(undefined, {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {(() => {
+                        const ms = parseTimestampMs(expense.timestamp);
+                        return Number.isNaN(ms)
+                          ? '—'
+                          : new Date(ms).toLocaleString(undefined, {
+                              year: 'numeric',
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                      })()}
                     </TableCell>
                     <TableCell className="capitalize text-indigo-300">
                       <span className="bg-indigo-500/10 px-2 py-1 rounded-md text-xs font-semibold">

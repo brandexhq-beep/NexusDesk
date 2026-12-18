@@ -9,6 +9,7 @@ import { db } from '../services/db';
 import type { Customer, Station, Session, Game } from '../types';
 import { Search, Calendar, History, Gamepad2, FileSpreadsheet, RefreshCw, Banknote, QrCode, Wallet, Split, CreditCard } from 'lucide-react';
 import { exportToCSV } from '../lib/csvExport';
+import { parseTimestampMs } from '../lib/expenses';
 import { fuzzySearch } from '../lib/search';
 import { SessionDetailsModal } from '../components/SessionDetailsModal';
 import { EditPaymentModal } from '../components/EditPaymentModal';
@@ -251,8 +252,8 @@ export function Reports() {
 
     // Calculate total expenses in date range
     const filteredExpenses = expensesList.filter(e => {
-      const eTime = Number(e.timestamp);
-      return eTime >= startMs && eTime <= endMs;
+      const eTime = parseTimestampMs(e.timestamp);
+      return !Number.isNaN(eTime) && eTime >= startMs && eTime <= endMs;
     });
     const expTotal = filteredExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
     setTotalExpenses(expTotal);

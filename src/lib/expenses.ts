@@ -1,12 +1,29 @@
 import type { Expense, ExpenseCategory } from '../types';
 
 /**
+ * Safely parses a numeric ms timestamp, numeric string, ISO string, or Date into ms.
+ */
+export function parseTimestampMs(ts: number | Date | string | null | undefined): number {
+  if (ts === null || ts === undefined || ts === '') return NaN;
+  if (ts instanceof Date) return ts.getTime();
+  if (typeof ts === 'number') return Number.isFinite(ts) ? ts : NaN;
+  const trimmed = String(ts).trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : NaN;
+  }
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? NaN : parsed;
+}
+
+/**
  * Returns local 'YYYY-MM' key for a timestamp or Date so midnight IST boundaries
  * never drift into the previous UTC month.
  */
 export function getLocalMonthKey(ts: number | Date | string): string {
-  const d = ts instanceof Date ? ts : new Date(Number(ts));
-  if (Number.isNaN(d.getTime())) return '';
+  const ms = parseTimestampMs(ts);
+  if (Number.isNaN(ms)) return '';
+  const d = new Date(ms);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
@@ -16,8 +33,9 @@ export function getLocalMonthKey(ts: number | Date | string): string {
  * Returns local 'YYYY-MM-DD' key for a timestamp or Date.
  */
 export function getLocalDateKey(ts: number | Date | string): string {
-  const d = ts instanceof Date ? ts : new Date(Number(ts));
-  if (Number.isNaN(d.getTime())) return '';
+  const ms = parseTimestampMs(ts);
+  if (Number.isNaN(ms)) return '';
+  const d = new Date(ms);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -68,7 +86,7 @@ export function filterExpensesByMonth(
   const filtered = allTime
     ? expenses
     : expenses.filter(e => getLocalMonthKey(e.timestamp) === monthKey);
-  return [...filtered].sort((a, b) => Number(b.timestamp) - Number(a.timestamp));
+  return [...filtered].sort((a, b) => (parseTimestampMs(b.timestamp) || 0) - (parseTimestampMs(a.timestamp) || 0));
 }
 
 export function summarizeExpenses(expenses: Expense[]): {
