@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { HashRouter as Router, Routes, Route } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { Dashboard } from './pages/Dashboard';
@@ -39,6 +39,32 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function App() {
+  // Guard against Radix DismissableLayer leaving body pointer-events: none stuck after closing modals
+  useEffect(() => {
+    let checkTimer: number | null = null;
+    const clearStalePointerLock = () => {
+      if (document.body.style.pointerEvents !== 'none') return;
+      if (checkTimer) window.clearTimeout(checkTimer);
+      checkTimer = window.setTimeout(() => {
+        const hasOpenOverlay = Boolean(
+          document.querySelector(
+            '[role="dialog"][data-state="open"], [data-radix-select-content][data-state="open"], [data-radix-menu-content][data-state="open"]'
+          )
+        );
+        if (!hasOpenOverlay && document.body.style.pointerEvents === 'none') {
+          document.body.style.pointerEvents = '';
+        }
+      }, 180);
+    };
+
+    const observer = new MutationObserver(clearStalePointerLock);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['style'] });
+    return () => {
+      observer.disconnect();
+      if (checkTimer) window.clearTimeout(checkTimer);
+    };
+  }, []);
+
   return (
     <ErrorBoundary>
       <Toaster theme="dark" position="bottom-right" />

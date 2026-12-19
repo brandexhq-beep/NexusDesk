@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AddGameModal } from '../components/AddGameModal';
 import { EditGameModal } from '../components/EditGameModal';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { Trash2, Plus, Search, Gamepad2, Laptop, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -19,6 +20,7 @@ export function Games() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [editingStationGame, setEditingStationGame] = useState<Game | null>(null);
   const [editingGame, setEditingGame] = useState<Game | null>(null);
+  const [pendingDeleteGame, setPendingDeleteGame] = useState<Game | null>(null);
 
   useEffect(() => {
     loadData();
@@ -50,31 +52,35 @@ export function Games() {
     loadData();
   };
 
-  const handleDeleteGame = async (game: Game) => {
+  const handleDeleteGame = (game: Game) => {
     const isRunning = sessions.some(s => s.game_ids && s.game_ids.includes(game.id));
     if (isRunning) {
       toast.error('Cannot delete game while a session is actively playing it.');
       return;
     }
+    setPendingDeleteGame(game);
+  };
 
-    if (confirm(`Are you sure you want to permanently delete "${game.name}"?`)) {
-      try {
-        await db.games.delete(game.id);
+  const executeDeleteGame = async () => {
+    if (!pendingDeleteGame) return;
+    const game = pendingDeleteGame;
+    setPendingDeleteGame(null);
+    try {
+      await db.games.delete(game.id);
 
-        // Also clean up references from stations
-        for (const st of stations) {
-          if (st.installed_games && (st.installed_games.includes(game.id) || (game.seed_id && st.installed_games.includes(game.seed_id)))) {
-            const updated = st.installed_games.filter(id => id !== game.id && id !== game.seed_id);
-            await db.stations.update(st.id, { installed_games: updated });
-          }
+      // Also clean up references from stations
+      for (const st of stations) {
+        if (st.installed_games && (st.installed_games.includes(game.id) || (game.seed_id && st.installed_games.includes(game.seed_id)))) {
+          const updated = st.installed_games.filter(id => id !== game.id && id !== game.seed_id);
+          await db.stations.update(st.id, { installed_games: updated });
         }
-
-        toast.success(`Deleted "${game.name}"`);
-        loadData();
-      } catch (err) {
-        console.error(err);
-        toast.error('Failed to delete game');
       }
+
+      toast.success(`Deleted "${game.name}"`);
+      loadData();
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to delete game');
     }
   };
 
@@ -346,7 +352,7 @@ export function Games() {
 
       {/* Modal: Quick Manage Stations for a Game */}
       {editingStationGame && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-card text-card-foreground border border-border rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <div>
               <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
@@ -403,6 +409,15 @@ export function Games() {
         open={!!editingGame}
         onClose={() => setEditingGame(null)}
         onUpdate={loadData}
+      />
+
+      <ConfirmModal
+        open={!!pendingDeleteGame}
+        onClose={() => setPendingDeleteGame(null)}
+        onConfirm={executeDeleteGame}
+        title="Delete Game"
+        description={`Are you sure you want to permanently delete "${pendingDeleteGame?.name}"?`}
+        confirmText="Delete Game"
       />
     </div>
   );

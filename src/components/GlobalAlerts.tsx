@@ -16,6 +16,7 @@ export function GlobalAlerts() {
   
   // Deduplication state machine references
   const dismissedStockAlertsRef = useRef<Set<string>>(new Set());
+  const dismissedSessionAlertsRef = useRef<Set<string>>(new Set());
   const itemAlertStatesRef = useRef<Map<string, StockAlertState>>(new Map());
   const prevAlertCountRef = useRef<number>(0);
 
@@ -89,7 +90,7 @@ export function GlobalAlerts() {
         }
 
         if (diffMins >= (session.prepaid_duration_mins || 0)) {
-          if (station) {
+          if (station && !dismissedSessionAlertsRef.current.has(session.id)) {
             newAlerts.push({ id: session.id, stationName: station.name });
           }
           if (rEnd) {
@@ -201,6 +202,7 @@ export function GlobalAlerts() {
   };
 
   const dismissAlert = (id: string) => {
+    dismissedSessionAlertsRef.current.add(id);
     setAlerts(prev => prev.filter(a => a.id !== id));
   };
 
@@ -212,7 +214,7 @@ export function GlobalAlerts() {
   if (alerts.length === 0 && stockAlerts.length === 0) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] pointer-events-none select-none flex flex-col justify-between p-4 overflow-hidden">
+    <div className="fixed inset-0 z-40 pointer-events-none select-none flex flex-col justify-between p-4 overflow-hidden">
       {/* Session Time Up Alerts (Top Banner) */}
       {alerts.length > 0 && (
         <div className="flex flex-col items-center gap-2 w-full">

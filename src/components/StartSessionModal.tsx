@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -38,6 +38,16 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
 
   useEffect(() => {
     if (station) {
+      setSelectedCustomerId('walk-in');
+      setSelectedComboId('none');
+      setIsPrepaid(false);
+      setPrepaidHours('0');
+      setPrepaidMinutes('0');
+      setSelectedGameIds([]);
+      setSearchQuery('');
+      setIsCreatingCustomer(false);
+      setNewCustName('');
+      setNewCustPhone('');
       db.customers.getAll().then(setCustomers);
       db.menu.getAll().then(items => {
         setCombos(items.filter(i => i.category === 'combo' && i.active));
@@ -98,7 +108,7 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
       // Check if station already has an active session
       const existingSession = await db.sessions.getActiveByStation(station.id);
       if (existingSession) {
-        alert(`Station "${station.name}" already has an active session in progress.`);
+        toast.error(`Station "${station.name}" already has an active session in progress.`);
         onStart();
         onClose();
         return;
@@ -221,6 +231,27 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
   const [addingCustomerLoading, setAddingCustomerLoading] = useState(false);
+  const newCustNameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isCreatingCustomer) {
+      const t = window.setTimeout(() => newCustNameRef.current?.focus(), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [isCreatingCustomer]);
+
+  const openQuickAddFromSearch = () => {
+    const q = searchQuery.trim();
+    const digitsOnly = q.replace(/\D/g, '');
+    if (digitsOnly.length >= 6 && /^\+?[\d\s-]+$/.test(q)) {
+      setNewCustPhone(digitsOnly.slice(-10));
+      setNewCustName('');
+    } else if (q) {
+      setNewCustName(q);
+      setNewCustPhone('');
+    }
+    setIsCreatingCustomer(true);
+  };
 
   const matchingQuickAddCustomer = useMemo(() => {
     const digits = newCustPhone.replace(/\D/g, '');
@@ -311,8 +342,8 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
                 <Label className="text-sm font-semibold text-foreground">Select Customer</Label>
                 <button
                   type="button"
-                  onClick={() => setIsCreatingCustomer(!isCreatingCustomer)}
-                  className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1"
+                  onClick={() => setIsCreatingCustomer((prev) => !prev)}
+                  className="text-xs px-2.5 py-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   {isCreatingCustomer ? 'Cancel' : '+ Quick Add New Customer'}
                 </button>
@@ -326,6 +357,7 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
                     <div>
                       <Label className="text-[11px] text-muted-foreground">Customer Name *</Label>
                       <Input
+                        ref={newCustNameRef}
                         required
                         placeholder="e.g. Rahul Sharma"
                         value={newCustName}
@@ -358,6 +390,7 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
 
               {/* Distinct Walk-in Button */}
               <button 
+                type="button"
                 onClick={() => setSelectedCustomerId('walk-in')}
                 className={`w-full text-left px-4 py-3 rounded-lg border transition-all ${
                   selectedCustomerId === 'walk-in' 
@@ -396,7 +429,16 @@ export function StartSessionModal({ station, onClose, onStart }: StartSessionMod
                   </div>
                 ))}
                 {searchQuery && filteredCustomers.length === 0 && (
-                  <div className="p-4 text-center text-sm text-muted-foreground">No matching customers found.</div>
+                  <div className="p-4 text-center space-y-2">
+                    <div className="text-sm text-muted-foreground">No matching customers found.</div>
+                    <button
+                      type="button"
+                      onClick={openQuickAddFromSearch}
+                      className="text-xs px-3 py-1.5 rounded-md bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 font-semibold transition-colors cursor-pointer"
+                    >
+                      + Quick Add &ldquo;{searchQuery.trim()}&rdquo;
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

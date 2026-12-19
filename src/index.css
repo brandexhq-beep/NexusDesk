@@ -59,3 +59,18 @@
 [data-sonner-toast] {
   pointer-events: auto !important;
 }
+
+/* Prevent Radix closing overlays or stuck layers from blocking modal inputs in Electron */
+[data-radix-dialog-overlay][data-state="closed"],
+[role="dialog"][data-state="closed"] {
+  pointer-events: none !important;
+}
+[role="dialog"][data-state="open"] {
+  pointer-events: auto !important;
+}
+[role="dialog"][data-state="open"] input,
+[role="dialog"][data-state="open"] textarea,
+[role="dialog"][data-state="open"] select,
+[role="dialog"][data-state="open"] button:not(:disabled) {
+  pointer-events: auto !important;
+}

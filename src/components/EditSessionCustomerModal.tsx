@@ -300,7 +300,7 @@ export function EditSessionCustomerModal({
                 variant="ghost"
                 size="sm"
                 onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
-                className="text-xs text-indigo-400 hover:text-indigo-300 h-6 px-1.5"
+                className="text-xs text-indigo-300 hover:text-indigo-200 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 h-7 px-2.5"
               >
                 {isQuickAddOpen ? 'Cancel' : '+ Quick Add New Customer'}
               </Button>
@@ -314,6 +314,7 @@ export function EditSessionCustomerModal({
                   <div>
                     <Label className="text-[11px] text-muted-foreground">Full Name *</Label>
                     <Input
+                      autoFocus
                       required
                       placeholder="e.g. Aryan Khan"
                       value={newCustName}

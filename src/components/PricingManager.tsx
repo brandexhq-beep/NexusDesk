@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Plus, Trash2, Layers, Check, RefreshCw, Layers3, Copy, CheckSquare, Square } from 'lucide-react';
 import { toast } from 'sonner';
+import { ConfirmModal } from './ConfirmModal';
 
 interface PriceDiff {
   duration: number;
@@ -45,6 +46,7 @@ export function PricingManager() {
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [priceDiffs, setPriceDiffs] = useState<PriceDiff[]>([]);
   const [isPending, startTransition] = useTransition();
+  const [pendingDeleteCat, setPendingDeleteCat] = useState<PricingCategory | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -356,10 +358,15 @@ export function PricingManager() {
       return;
     }
 
-    if (!confirm(`Are you sure you want to delete category "${cat.name}"?`)) return;
+    setPendingDeleteCat(cat);
+  };
 
+  const executeDeleteCategory = async () => {
+    if (!pendingDeleteCat) return;
+    const cat = pendingDeleteCat;
+    setPendingDeleteCat(null);
     try {
-      await db.pricingCategories.delete(catId);
+      await db.pricingCategories.delete(cat.id);
       toast.success(`Category "${cat.name}" deleted`);
       await loadData();
     } catch (e) {
@@ -1015,6 +1022,15 @@ export function PricingManager() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmModal
+        open={!!pendingDeleteCat}
+        onClose={() => setPendingDeleteCat(null)}
+        onConfirm={executeDeleteCategory}
+        title="Delete Pricing Category"
+        description={`Are you sure you want to delete category "${pendingDeleteCat?.name}"?`}
+        confirmText="Delete Category"
+      />
     </div>
   );
 }

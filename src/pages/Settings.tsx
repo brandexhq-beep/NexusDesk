@@ -11,6 +11,7 @@ import { Save, Plus, Download, Upload, CheckCircle2, MessageCircle, Trash2, Aler
 import { PricingRuleModal } from '../components/PricingRuleModal';
 import { PricingManager } from '../components/PricingManager';
 import { ConfirmPasswordModal } from '../components/ConfirmPasswordModal';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { QRCodeCanvas } from 'qrcode.react';
 import { toast } from 'sonner';
 
@@ -26,6 +27,19 @@ export function Settings() {
     title: '',
     description: '',
     onConfirm: async () => {}
+  });
+  const [waConfirmModal, setWaConfirmModal] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    confirmText: string;
+    onConfirm: () => void;
+  }>({
+    open: false,
+    title: '',
+    description: '',
+    confirmText: 'Confirm',
+    onConfirm: () => {}
   });
   const [formData, setFormData] = useState({
     cafe_name: '',
@@ -203,26 +217,42 @@ export function Settings() {
     }
   };
 
-  const handleClearFailedQueue = async () => {
+  const handleClearFailedQueue = () => {
     const failedItems = waQueue.filter(item => item.status === 'failed');
     if (failedItems.length === 0) return;
-    if (!window.confirm(`Clear ${failedItems.length} failed message(s) from the queue?`)) return;
-    try {
-      await Promise.all(failedItems.map(item => db.whatsappQueue.delete(item.id)));
-      setWaQueue(prev => prev.filter(item => item.status !== 'failed'));
-    } catch (e) {
-      console.error(e);
-    }
+    setWaConfirmModal({
+      open: true,
+      title: 'Clear Failed Messages',
+      description: `Clear ${failedItems.length} failed message(s) from the queue?`,
+      confirmText: 'Clear Failed',
+      onConfirm: async () => {
+        try {
+          await Promise.all(failedItems.map(item => db.whatsappQueue.delete(item.id)));
+          setWaQueue(prev => prev.filter(item => item.status !== 'failed'));
+          toast.success(`Cleared ${failedItems.length} failed message(s).`);
+        } catch (e) {
+          console.error(e);
+        }
+      },
+    });
   };
 
-  const handleClearQueue = async () => {
-    if (!window.confirm('Are you sure you want to clear the entire WhatsApp queue? This will drop all pending messages.')) return;
-    try {
-      await db.whatsappQueue.clear();
-      setWaQueue([]);
-    } catch (e) {
-      console.error(e);
-    }
+  const handleClearQueue = () => {
+    setWaConfirmModal({
+      open: true,
+      title: 'Clear Entire Queue',
+      description: 'Are you sure you want to clear the entire WhatsApp queue? This will drop all pending messages.',
+      confirmText: 'Clear Queue',
+      onConfirm: async () => {
+        try {
+          await db.whatsappQueue.clear();
+          setWaQueue([]);
+          toast.success('WhatsApp queue cleared.');
+        } catch (e) {
+          console.error(e);
+        }
+      },
+    });
   };
 
   const handleDeleteQueueItem = async (id: string) => {
@@ -248,30 +278,44 @@ export function Settings() {
     }
   };
 
-  const handleWaDisconnect = async () => {
-    if (!window.confirm('Disconnect WhatsApp? Automated messages will be paused until reconnected.')) return;
-    setWaActionLoading(true);
-    try {
-      await whatsapp.disconnect();
-      toast.info('WhatsApp disconnected.');
-    } catch (e: any) {
-      toast.error('Failed to disconnect: ' + (e?.message || 'Unknown error'));
-    } finally {
-      setTimeout(() => setWaActionLoading(false), 1000);
-    }
+  const handleWaDisconnect = () => {
+    setWaConfirmModal({
+      open: true,
+      title: 'Disconnect WhatsApp',
+      description: 'Disconnect WhatsApp? Automated messages will be paused until reconnected.',
+      confirmText: 'Disconnect',
+      onConfirm: async () => {
+        setWaActionLoading(true);
+        try {
+          await whatsapp.disconnect();
+          toast.info('WhatsApp disconnected.');
+        } catch (e: any) {
+          toast.error('Failed to disconnect: ' + (e?.message || 'Unknown error'));
+        } finally {
+          setTimeout(() => setWaActionLoading(false), 1000);
+        }
+      },
+    });
   };
 
-  const handleWaLogout = async () => {
-    if (!window.confirm('Are you sure you want to log out of WhatsApp? This will clear the linked session and generate a new QR code to scan.')) return;
-    setWaActionLoading(true);
-    try {
-      await whatsapp.logout();
-      toast.success('Logged out from WhatsApp. Generating new QR code...');
-    } catch (e: any) {
-      toast.error('Failed to logout: ' + (e?.message || 'Unknown error'));
-    } finally {
-      setTimeout(() => setWaActionLoading(false), 2000);
-    }
+  const handleWaLogout = () => {
+    setWaConfirmModal({
+      open: true,
+      title: 'Log Out & Unlink WhatsApp',
+      description: 'Are you sure you want to log out of WhatsApp? This will clear the linked session and generate a new QR code to scan.',
+      confirmText: 'Log Out & Unlink',
+      onConfirm: async () => {
+        setWaActionLoading(true);
+        try {
+          await whatsapp.logout();
+          toast.success('Logged out from WhatsApp. Generating new QR code...');
+        } catch (e: any) {
+          toast.error('Failed to logout: ' + (e?.message || 'Unknown error'));
+        } finally {
+          setTimeout(() => setWaActionLoading(false), 2000);
+        }
+      },
+    });
   };
 
   const handleResendQueueItem = async (id: string) => {
@@ -1643,6 +1687,15 @@ export function Settings() {
         correctPassword={formData.admin_password || 'admin'}
         onClose={() => setConfirmModal(prev => ({ ...prev, open: false }))}
         onConfirm={confirmModal.onConfirm}
+      />
+
+      <ConfirmModal
+        open={waConfirmModal.open}
+        title={waConfirmModal.title}
+        description={waConfirmModal.description}
+        confirmText={waConfirmModal.confirmText}
+        onClose={() => setWaConfirmModal(prev => ({ ...prev, open: false }))}
+        onConfirm={waConfirmModal.onConfirm}
       />
 
       <div className="pt-8 text-center">

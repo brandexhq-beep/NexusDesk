@@ -42,7 +42,7 @@ export function UpdateBanner() {
   if (dismissed || state === 'idle') return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 w-80 bg-indigo-900/95 backdrop-blur-xl border border-indigo-500/40 rounded-2xl shadow-2xl shadow-indigo-500/20 p-4 animate-in slide-in-from-bottom-4 fade-in duration-500">
+    <div className="fixed bottom-6 right-6 z-40 w-80 bg-indigo-900/95 backdrop-blur-xl border border-indigo-500/40 rounded-2xl shadow-2xl shadow-indigo-500/20 p-4 animate-in slide-in-from-bottom-4 fade-in duration-500">
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-2">
           <ArrowUpCircle className="w-5 h-5 text-indigo-400 shrink-0 mt-0.5" />

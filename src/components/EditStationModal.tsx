@@ -7,6 +7,7 @@ import { db } from '../services/db';
 import type { Station, PricingCategory, Game } from '../types';
 import { Trash2, Layers } from 'lucide-react';
 import { toast } from 'sonner';
+import { ConfirmModal } from './ConfirmModal';
 
 interface EditStationModalProps {
   station: Station | null;
@@ -23,6 +24,7 @@ export function EditStationModal({ station, onClose, onUpdate }: EditStationModa
   const [categories, setCategories] = useState<PricingCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const [rate30m, setRate30m] = useState('');
   const [rate2P, setRate2P] = useState('');
@@ -120,27 +122,31 @@ export function EditStationModal({ station, onClose, onUpdate }: EditStationModa
     }
   };
 
-  const handleDelete = async () => {
+  const executeDelete = async () => {
     if (!station) return;
-    if (confirm(`Are you sure you want to completely delete "${station.name}"?`)) {
-      setLoading(true);
-      try {
-        await db.stations.delete(station.id);
-        toast.success(`Deleted station ${station.name}`);
-        onUpdate();
-        onClose();
-      } catch (e) {
-        console.error(e);
-        toast.error('Failed to delete station');
-      } finally {
-        setLoading(false);
-      }
+    setLoading(true);
+    try {
+      await db.stations.delete(station.id);
+      toast.success(`Deleted station ${station.name}`);
+      onUpdate();
+      onClose();
+    } catch (e) {
+      console.error(e);
+      toast.error('Failed to delete station');
+    } finally {
+      setLoading(false);
     }
+  };
+
+  const handleDelete = () => {
+    if (!station) return;
+    setConfirmDeleteOpen(true);
   };
 
   const selectedCat = categories.find(c => c.id === selectedCategoryId);
 
   return (
+    <>
     <Dialog open={!!station} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="bg-card text-card-foreground border-border max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
@@ -320,5 +326,15 @@ export function EditStationModal({ station, onClose, onUpdate }: EditStationModa
         </div>
       </DialogContent>
     </Dialog>
+
+    <ConfirmModal
+      open={confirmDeleteOpen}
+      onClose={() => setConfirmDeleteOpen(false)}
+      onConfirm={executeDelete}
+      title="Delete Station"
+      description={`Are you sure you want to completely delete "${station?.name}"?`}
+      confirmText="Delete Station"
+    />
+    </>
   );
 }
